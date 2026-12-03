@@ -168,18 +168,48 @@ export const JOBS: JobDefinition[] = [
     run: (svc, signal) => scanAllActions(svc, signal),
   },
   { id: "timeline", title: "Releases and changelogs", defaultMinutes: 360, run: (svc) => refreshTimeline(svc) },
-  { id: "inbox", title: "GitHub inbox", defaultMinutes: 10, run: async (svc) => void (await refreshInbox(svc)) },
+  {
+    id: "inbox",
+    title: "GitHub inbox",
+    defaultMinutes: 10,
+    run: async (svc) => {
+      await refreshInbox(svc);
+    },
+  },
   { id: "ci", title: "CI status", defaultMinutes: 5, visibleOnly: true, run: (svc) => refreshCiAndNotify(svc) },
   {
     id: "bot-pulls",
     title: "Dependabot and Renovate PRs",
     defaultMinutes: 30,
-    run: async (svc) => void (await refreshBotPulls(svc)),
+    run: async (svc) => {
+      await refreshBotPulls(svc);
+    },
   },
   { id: "deploys", title: "Deploys", defaultMinutes: 5, visibleOnly: true, run: (svc) => refreshDeploysAndNotify(svc) },
-  { id: "packages", title: "My packages", defaultMinutes: 720, run: async (svc) => void (await refreshPackages(svc)) },
-  { id: "toolchain", title: "Toolchain", defaultMinutes: 1440, run: async (svc) => void (await refreshToolchain(svc)) },
-  { id: "sync", title: "Sync", defaultMinutes: 5, run: async (svc) => void (await runSync(svc)) },
+  {
+    id: "packages",
+    title: "My packages",
+    defaultMinutes: 720,
+    run: async (svc) => {
+      await refreshPackages(svc);
+    },
+  },
+  {
+    id: "toolchain",
+    title: "Toolchain",
+    defaultMinutes: 1440,
+    run: async (svc) => {
+      await refreshToolchain(svc);
+    },
+  },
+  {
+    id: "sync",
+    title: "Sync",
+    defaultMinutes: 5,
+    run: async (svc) => {
+      await runSync(svc);
+    },
+  },
 ];
 
 const IntervalsSchema = z.record(z.string(), z.number());
