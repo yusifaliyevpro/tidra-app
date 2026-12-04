@@ -67,6 +67,7 @@ pub fn run() {
             fs::fs_write_bytes,
             fs::fs_read_dir,
             fs::fs_exists,
+            fs::fs_open_folder,
             fs::app_env,
             ports::ports_list,
             http::http_fetch,

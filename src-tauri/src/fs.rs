@@ -17,6 +17,16 @@ pub async fn fs_read_text(path: String) -> Result<Option<String>, String> {
     }
 }
 
+/// Directories only, so the webview can't launch an executable through the system opener.
+#[tauri::command]
+pub async fn fs_open_folder(path: String) -> Result<(), String> {
+    let is_dir = tokio::fs::metadata(&path).await.map(|meta| meta.is_dir()).unwrap_or(false);
+    if !is_dir {
+        return Err(format!("{path}: not a folder"));
+    }
+    tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|err| format!("{path}: {err}"))
+}
+
 /// Writes through a sibling temp file and renames it, so a crash never leaves a half-written manifest.
 #[tauri::command]
 pub async fn fs_write_text(path: String, contents: String) -> Result<(), String> {

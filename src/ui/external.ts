@@ -1,4 +1,5 @@
-import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { inTauri } from "@/core/native";
 import type { Io } from "@/engine/io";
 import { toastError } from "./toast";
@@ -10,7 +11,7 @@ export function openExternal(url: string) {
 }
 
 export function openFolder(path: string) {
-  openPath(path).catch(toastError);
+  invoke("fs_open_folder", { path }).catch(toastError);
 }
 
 export function openInVsCode(io: Io, path: string) {
