@@ -1,6 +1,6 @@
+import { splitJobLog, type StepLog } from "@/integrations/actions-log";
 import {
   checkState,
-  failingSection,
   readableActionsLog,
   runFailed,
   type CheckState,
@@ -184,19 +184,18 @@ export async function refreshCi(svc: Services, only?: Set<string>): Promise<CiSn
 export const readCi = async (svc: Services) => (await readSnapshot<CiSnapshot>(svc, "ci"))?.data;
 
 export interface FailedJob {
-  job: string;
-  steps: { number: number; name: string; conclusion?: string | null }[];
-  log: string;
+  name: string;
+  steps: StepLog[];
 }
 
-/** The first failed job of a run: its steps and the failing step's log, styled like GitHub shows it. */
-export async function failedLog(svc: Services, repo: string, runId: number): Promise<FailedJob | undefined> {
+/** The first failed job of a run, each step with its own output. */
+export async function failedJob(svc: Services, repo: string, runId: number): Promise<FailedJob | undefined> {
   const github = await svc.github();
   const jobs = await github.runJobs(repo, runId);
   const failed = jobs.find(runFailed) ?? jobs[0];
   if (!failed) return undefined;
-  const steps = (failed.steps ?? []).map((s) => ({ number: s.number, name: s.name, conclusion: s.conclusion }));
-  return { job: failed.name, steps, log: readableActionsLog(failingSection(await github.jobLog(repo, failed.id))) };
+  const steps = splitJobLog(await github.jobLog(repo, failed.id), failed.steps ?? []);
+  return { name: failed.name, steps: steps.map((step) => ({ ...step, log: readableActionsLog(step.log) })) };
 }
 
 export interface BotPullsSnapshot {
