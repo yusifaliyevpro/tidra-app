@@ -9,13 +9,12 @@ const summary = (extra: Partial<HomeSummary>): HomeSummary => ({
   ci: { failing: [], repos: [] },
   reviewRequests: 0,
   myPulls: 0,
-  myPullsFailing: 0,
   botPulls: 0,
   deploys: { failing: [] },
   actions: { outdated: 0, repos: 0 },
   git: { dirty: 0, unpushed: 0, behind: 0 },
   health: [],
-  releases: [],
+  activity: [],
   ...extra,
 });
 

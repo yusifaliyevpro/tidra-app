@@ -91,6 +91,7 @@ Rules:
 - The window starts hidden. `revealWindow()` (`src/app/native-feel.ts`) calls the `app_ready` command after the first frame with final fonts; Rust shows it then, or after a 5 s fallback. Autostart (`--hidden`) launches stay in the tray. window-state must not restore visibility.
 - `installNativeFeel()` blocks browser keys (reload, print, find, zoom, view source, history), and the browser context menu outside text. Mouse back/forward and Alt+arrows navigate the app's own history (`useHistoryButtons` in `src/app/shell.tsx`). Devtools stay available in dev builds.
 - CSS: `overscroll-behavior: none` on `html`/`body` only (no rubber-band; on every element it would stop nested lists passing the scroll to the page), `overscroll-contain` on dialogs, menus and the palette, arrow cursor on controls, no image/link dragging, text selectable only in inputs, code, logs and `[data-selectable]`.
+- Drag the window with `data-tauri-drag-region` only (`"deep"` on a header, `"false"` on its actions), never CSS `app-region`: WebView2 builds ~25 native windows from it and restacks them all on each update, which kept the main thread busy for seconds and froze the window at launch.
 - Spinners fade in after 250 ms (`appear-late`), so quick loads never flash one. Prefetch anything the first frame needs (see the `onboarded` prefetch in `src/main.tsx`).
 - Screens outside the shell (onboarding, startup error, crashed route) render inside `Frame` so the title bar and window buttons are always there. Route errors render in place with the shell intact (`RouteError`).
 
@@ -166,7 +167,7 @@ Released as 1.x. `pnpm check` is green (TS tests, Rust tests, clippy clean). UI 
 Done:
 
 - Engine, core, Rust layer, sync (E2EE vault, Turso, Supabase), integrations, services, preview mode
-- All screens: Home (summary strip and a ranked "Needs you" list, one action per row), Projects (filters, grouped by repo, peek with Space, multi-select with x and a bulk bar, right-click menu), project page (properties panel), Repos (git, CI and workflow actions per repo; replaces Git, CI and Actions), Changelogs, Security (dismiss with Undo), Pull requests (Yours, Review requests, Bots, Notifications), Deploys, Packages, Toolchain, Scripts and ports, Settings (Appearance: theme and accent), one-screen onboarding
+- All screens: Home (summary strip, then two panels: CI and deploys, Running now; `src/modules/home`), Projects (filters, grouped by repo, peek with Space, multi-select with x and a bulk bar, right-click menu), project page (properties panel), Repos (git, CI and workflow actions per repo; replaces Git, CI and Actions), Changelogs, Security (dismiss with Undo), Pull requests (Yours, Review requests, Bots, Notifications), Deploys, Packages, Toolchain, Scripts and ports, Settings (Appearance: theme and accent), one-screen onboarding
 - Design system: dark and light themes on the same token names (`src/styles/app.css`), the inset canvas shell, `StatusGlyph` for project state, motion tokens; spec in the Tidra design system artifact
 - Dependency search lives in the palette (Ctrl+K by default, set in Settings): type a package to see where it is used and update it everywhere
 - Push and open a PR from Tidra (`BranchActions`); merging stays on GitHub, the app never merges

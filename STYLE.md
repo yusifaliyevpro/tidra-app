@@ -6,7 +6,7 @@ Tokens live in `src/styles/app.css` (`@theme`). Dark is the default; `:root[data
 
 ## Principles
 
-1. **One question per screen.** Home: what needs me? Projects: which project? Project: what do I do here? If a screen needs a sentence to explain itself, change the layout, not the copy.
+1. **One question per screen.** Home: what is failing, and what is running? Projects: which project? Project: what do I do here? If a screen needs a sentence to explain itself, change the layout, not the copy.
 2. **Act where you look.** Every row has its actions on hover, in its right-click menu and in the palette. Select several and the bulk bar acts on all of them. Output opens in place. Nothing says "go to another screen".
 3. **Keyboard first.** Everything the mouse does, the keyboard does: j/k, x to check, Space to peek, Enter to open, Ctrl+K for anything. Shortcuts show in menus and tooltips, so they teach themselves.
 4. **Quiet by default, loud on purpose.** Neutral surfaces, one accent, status color only where it means something. A zero is a ghost. A red number is a problem.
@@ -80,7 +80,7 @@ Tokens live in `src/styles/app.css` (`@theme`). Dark is the default; `:root[data
 - **Sidebar:** mark, notifications, Search (Ctrl+K); Home, Projects, Repos, Security, Changelogs, Pull requests; Pinned projects with their status glyph; Tools (Deploys, Packages, Toolchain, Scripts), always shown; Settings at the bottom. Ctrl+B collapses it to icons. Counts only when actionable: `bad` pill for urgent, `accent` for reviews waiting, plain `faint` for routine.
 - **Header (44px):** title on the left, or a breadcrumb on detail pages ("Projects / web"). No subtitles. Right side: status pill when relevant (Offline, GitHub limit), view options, secondary actions, the one primary action, window buttons. A 2px progress line runs along its bottom edge during background work; the current job's name shows in the middle.
 - **Toolbar (40px):** filter field and filter chips. Chips with zero matches hide. Filter, chip and selection live in the URL.
-- **Rows:** 36px, `line` dividers, name in body-strong, one `faint` qualifier, numbers in fixed right-aligned columns. Cursor row `selected`; checked rows `accent-bg`.
+- **Rows:** 36px, `line` dividers, name in body-strong, one `faint` qualifier, numbers in fixed right-aligned columns. Cursor row `selected`, painted only while the keyboard moves it (or its peek or menu is open), so a clicked row never looks hovered; checked rows `accent-bg`.
 - **Peek:** Space opens a 400px panel on the right with the row's detail; arrows keep moving through the list while it stays open.
 - **Project page:** breadcrumb, status glyph and name, tabs (Dependencies, Git, Scripts, History, Settings) in the main area, and a properties panel on the right (branch switcher, changes, CI, package manager, checked, remote, Open in VS Code, Open folder, Run checks).
 
@@ -119,7 +119,7 @@ Tokens live in `src/styles/app.css` (`@theme`). Dark is the default; `:root[data
 
 ## Screens
 
-- **Home:** a summary strip of four numbers (Outdated, Advisories, CI failing, Reviews), each a link, zeros ghosted; then **Needs you**, one row per task ranked by urgency (critical advisories, failing CI, major updates, unpushed work, new major releases of watched packages), each with its verb as a button. Empty: "All clear" and the last check time.
+- **Home:** a summary strip of four numbers (Outdated, Advisories, CI failing, Reviews), each a link, zeros ghosted; then two panels side by side: **CI and deploys** (failures first, then newest, at most 8) and **Running now** (scripts, with Stop). Panel titles link to their screen; an empty panel says so in one row.
 - **Projects:** rows grouped by repo: glyph, name, branch, updates by bump, advisories, time. Filter chips (All, Updates, Advisories, Uncommitted, Unpushed). x checks, the bulk bar acts; Space peeks the outdated packages with an Update button.
 - **Project:** dependencies grouped by bump (Major, Minor, Patch), each with its own select-all; rows show `current → latest` in mono with release notes beside the list.
 - **Repos:** one row per repository: branch, ahead/behind, uncommitted, CI, outdated actions. Sync on hover; branches from the row menu.

@@ -139,9 +139,9 @@ function FailedLogDialog({ repo, run, onClose }: { repo: string; run?: WorkflowR
 function JobSteps({ steps }: { steps: FailedJob["steps"] }) {
   return (
     <ol className="flex max-h-40 flex-col overflow-auto rounded-md border border-line">
-      {steps.map((step, index) => (
+      {steps.map((step) => (
         <li
-          key={`${index}-${step.name}`}
+          key={step.number}
           className={cn(
             "flex h-7 shrink-0 items-center gap-2 px-2.5 text-sm",
             step.conclusion === "failure" ? "bg-bad/13 text-fg" : "text-muted",

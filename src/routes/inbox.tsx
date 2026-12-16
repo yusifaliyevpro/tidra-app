@@ -123,7 +123,7 @@ function InboxList({
 
 function Pulls({ pulls, empty, review }: { pulls: PullSummary[]; empty: string; review: boolean }) {
   const [selected, setSelected] = useState<string>();
-  useListKeys({
+  const cursorShown = useListKeys({
     ids: pulls.map((p) => p.url),
     selected,
     onSelect: setSelected,
@@ -136,7 +136,7 @@ function Pulls({ pulls, empty, review }: { pulls: PullSummary[]; empty: string; 
         <div
           key={pull.url}
           data-row-id={pull.url}
-          data-selected={selected === pull.url || undefined}
+          data-selected={(cursorShown && selected === pull.url) || undefined}
           className="group flex h-12 items-center gap-3 border-b border-line px-5 hover:bg-hover data-selected:bg-selected"
         >
           <ChecksIcon state={pull.checks} />
@@ -182,7 +182,7 @@ function Notifications({ items }: { items: GitHubNotification[] }) {
     openExternal(webUrl(n.subject.url, n.repository.html_url));
     clear.mutate({ ids: [n.id] });
   };
-  useListKeys({
+  const cursorShown = useListKeys({
     ids: items.map((n) => n.id),
     selected,
     onSelect: setSelected,
@@ -214,7 +214,7 @@ function Notifications({ items }: { items: GitHubNotification[] }) {
           <div
             key={n.id}
             data-row-id={n.id}
-            data-selected={selected === n.id || undefined}
+            data-selected={(cursorShown && selected === n.id) || undefined}
             className="flex h-12 items-center gap-3 border-b border-line px-5 hover:bg-hover data-selected:bg-selected"
           >
             <Icon className="size-4 shrink-0 text-muted" />

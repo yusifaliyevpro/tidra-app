@@ -185,7 +185,7 @@ export const readCi = async (svc: Services) => (await readSnapshot<CiSnapshot>(s
 
 export interface FailedJob {
   job: string;
-  steps: { name: string; conclusion?: string | null }[];
+  steps: { number: number; name: string; conclusion?: string | null }[];
   log: string;
 }
 
@@ -195,7 +195,7 @@ export async function failedLog(svc: Services, repo: string, runId: number): Pro
   const jobs = await github.runJobs(repo, runId);
   const failed = jobs.find(runFailed) ?? jobs[0];
   if (!failed) return undefined;
-  const steps = (failed.steps ?? []).map((s) => ({ name: s.name, conclusion: s.conclusion }));
+  const steps = (failed.steps ?? []).map((s) => ({ number: s.number, name: s.name, conclusion: s.conclusion }));
   return { job: failed.name, steps, log: readableActionsLog(failingSection(await github.jobLog(repo, failed.id))) };
 }
 

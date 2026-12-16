@@ -186,14 +186,12 @@ export function Sidebar({ onSearch, searchShortcut }: { onSearch: () => void; se
         collapsed ? "w-[52px] px-2" : "w-[224px]",
       )}
     >
-      <div data-tauri-drag-region className="flex h-9 shrink-0 items-center gap-2 px-1.5 drag">
+      <div data-tauri-drag-region="deep" className="flex h-9 shrink-0 items-center gap-2 px-1.5">
         <img src="/logo.svg" alt="" className="size-4" draggable={false} />
         {collapsed ? null : (
           <>
-            <span data-tauri-drag-region className="font-medium">
-              Tidra
-            </span>
-            <span className="ml-auto no-drag">
+            <span className="font-medium">Tidra</span>
+            <span data-tauri-drag-region="false" className="ml-auto">
               <NotificationBell />
             </span>
           </>

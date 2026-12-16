@@ -244,14 +244,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-@utility drag {
-  -webkit-app-region: drag;
-}
-
-@utility no-drag {
-  -webkit-app-region: no-drag;
-}
-
 .markdown {
   font-size: var(--text-base);
   line-height: 1.6;
