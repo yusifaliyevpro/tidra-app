@@ -4,15 +4,14 @@ import { dismissals } from "@/core/db/schema";
 import { DEFAULT_CI_THRESHOLD, wouldFailCi, type CiThreshold, type Severity } from "@/engine/advisories";
 import { runFailed } from "@/integrations/github";
 import { readAllActions } from "./actions";
-import type { TimelineItem } from "./changelogs";
 import { defaultBranchRun } from "./ci-status";
 import type { Services } from "./context";
 import { readDeploys } from "./deploys";
 import { readBotPulls, readCi, readInbox } from "./github-feed";
+import { recentActivity, type Activity } from "./home-panels";
 import { readAllReports } from "./projects";
 import { groupRepos } from "./repos";
 import { readAllSecurity } from "./security";
-import { readSnapshot } from "./snapshot";
 
 export const CI_THRESHOLD_SETTING = "ciThreshold";
 const ThresholdSchema = z.object({ level: z.enum(["low", "moderate", "high", "critical"]), prodOnly: z.boolean() });
@@ -61,13 +60,12 @@ export interface HomeSummary {
   };
   reviewRequests: number;
   myPulls: number;
-  myPullsFailing: number;
   botPulls: number;
   deploys: { failing: { project: string; url?: string; provider: string }[] };
   actions: { outdated: number; repos: number };
   git: { dirty: number; unpushed: number; behind: number };
   health: ProjectHealth[];
-  releases: TimelineItem[];
+  activity: Activity[];
 }
 
 const emptySeverity = (): SeverityCounts => ({ critical: 0, high: 0, moderate: 0, low: 0 });
@@ -118,7 +116,7 @@ function ciStates(entries: NonNullable<Awaited<ReturnType<typeof readCi>>>["entr
 export async function homeSummary(svc: Services): Promise<HomeSummary> {
   const reports = await readAllReports(svc);
   const repos = groupRepos(reports);
-  const [inbox, ci, bots, deploys, threshold, dismissed, actions, timeline, securityReports] = await Promise.all([
+  const [inbox, ci, bots, deploys, threshold, dismissed, actions, securityReports] = await Promise.all([
     readInbox(svc),
     readCi(svc),
     readBotPulls(svc),
@@ -126,7 +124,6 @@ export async function homeSummary(svc: Services): Promise<HomeSummary> {
     readCiThreshold(svc),
     dismissedAdvisories(svc),
     readAllActions(svc, repos),
-    readSnapshot<{ items: TimelineItem[] }>(svc, "watched-releases"),
     readAllSecurity(
       svc,
       reports.map(({ project }) => project.id),
@@ -191,7 +188,6 @@ export async function homeSummary(svc: Services): Promise<HomeSummary> {
     ci: { failing: ciInfo.failing, repos: ciInfo.repos },
     reviewRequests: inbox?.reviewRequests.length ?? 0,
     myPulls: inbox?.myPulls.length ?? 0,
-    myPullsFailing: inbox?.myPulls.filter((p) => p.checks === "failure").length ?? 0,
     botPulls: bots?.pulls.length ?? 0,
     deploys: {
       failing: [...latestDeployPerProject.values()]
@@ -208,6 +204,6 @@ export async function homeSummary(svc: Services): Promise<HomeSummary> {
       behind: repoGit.filter((g) => (g?.behind ?? 0) > 0).length,
     },
     health: health.toSorted((a, b) => b.score - a.score || a.name.localeCompare(b.name)),
-    releases: (timeline?.data.items ?? []).slice(0, 8),
+    activity: recentActivity(ci, deploys),
   };
 }

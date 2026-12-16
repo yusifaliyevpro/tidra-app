@@ -22,13 +22,13 @@ export function Page({
   return (
     <div className="flex h-full min-w-0 flex-col">
       <header
-        data-tauri-drag-region
-        className="flex h-11 shrink-0 items-center gap-2 border-b border-line pr-[124px] pl-5 drag"
+        data-tauri-drag-region="deep"
+        className="flex h-11 shrink-0 items-center gap-2 border-b border-line pr-[124px] pl-5"
       >
-        <h1 data-tauri-drag-region className="flex min-w-0 items-center gap-1.5 truncate text-lg font-medium">
-          {title}
-        </h1>
-        <div className="ml-auto flex items-center gap-1.5 no-drag">{actions}</div>
+        <h1 className="flex min-w-0 items-center gap-1.5 truncate text-lg font-medium">{title}</h1>
+        <div data-tauri-drag-region="false" className="ml-auto flex items-center gap-1.5">
+          {actions}
+        </div>
       </header>
       {toolbar ? (
         <div className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-5">{toolbar}</div>
@@ -42,7 +42,7 @@ export function Page({
 export function Breadcrumb({ parent, children }: { parent: ReactNode; children: ReactNode }) {
   return (
     <>
-      <span className="font-normal text-muted no-drag">{parent}</span>
+      <span className="font-normal text-muted">{parent}</span>
       <span className="font-normal text-ghost">/</span>
       <span className="truncate">{children}</span>
     </>

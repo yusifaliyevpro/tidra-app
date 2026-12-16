@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { issueDraft } from "@/services/issue-draft";
 import { matchesAccelerator } from "./accelerator";
 import { MODULES } from "./modules";
@@ -49,7 +49,10 @@ export function useGlobalShortcuts(openPalette: () => void, paletteShortcut: str
   }, [navigate, openPalette, paletteShortcut, toggleSidebar]);
 }
 
-/** j/k/Enter navigation for a list of ids; the caller decides what selecting and opening mean. */
+/**
+ * j/k/Enter navigation for a list of ids; the caller decides what selecting and opening mean. Returns whether to paint
+ * the cursor row: only while the keyboard is in use, so a clicked row doesn't look hovered once the mouse has left.
+ */
 export function useListKeys(options: {
   ids: string[];
   selected: string | undefined;
@@ -58,6 +61,26 @@ export function useListKeys(options: {
   onToggle?: (id: string) => void;
 }) {
   const { ids, selected, onSelect, onOpen, onToggle } = options;
+  const [usingKeys, setUsingKeys] = useState(false);
+
+  useEffect(() => {
+    if (!usingKeys) return undefined;
+    let last: string | undefined;
+    const onMove = (event: MouseEvent) => {
+      // Scrolling a row into view fires a move under a mouse that stands still.
+      const at = `${event.screenX},${event.screenY}`;
+      if (last !== undefined && last !== at) setUsingKeys(false);
+      last = at;
+    };
+    const onDown = () => setUsingKeys(false);
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mousedown", onDown);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mousedown", onDown);
+    };
+  }, [usingKeys]);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target) || ids.length === 0) return;
@@ -66,6 +89,7 @@ export function useListKeys(options: {
         const next = ids[Math.min(ids.length - 1, Math.max(0, index + delta))];
         if (next) {
           event.preventDefault();
+          setUsingKeys(true);
           onSelect(next);
           document.querySelector(`[data-row-id="${CSS.escape(next)}"]`)?.scrollIntoView({ block: "nearest" });
         }
@@ -83,4 +107,6 @@ export function useListKeys(options: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [ids, selected, onSelect, onOpen, onToggle]);
+
+  return usingKeys;
 }

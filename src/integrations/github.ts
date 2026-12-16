@@ -94,7 +94,15 @@ const JobSchema = z.looseObject({
   name: z.string(),
   conclusion: z.nullish(z.string()),
   steps: z.optional(
-    z.array(z.looseObject({ name: z.string(), conclusion: z.nullish(z.string()), number: z.number() })),
+    z.array(
+      z.looseObject({
+        name: z.string(),
+        conclusion: z.nullish(z.string()),
+        number: z.number(),
+        started_at: z.nullish(z.string()),
+        completed_at: z.nullish(z.string()),
+      }),
+    ),
   ),
 });
 const Jobs = z.compile(z.looseObject({ jobs: z.array(JobSchema) }));
@@ -369,6 +377,13 @@ export function readableActionsLog(log: string): string {
   let inGroup = false;
   const out: string[] = [];
   for (const line of log.split("\n")) {
+    // An action's inner steps: their names head the output, their ids and timings are noise.
+    if (line.startsWith("##[end-action ")) continue;
+    const inner = /^##\[start-action display=(.*);id=[^;]*\]$/.exec(line)?.[1];
+    if (inner !== undefined) {
+      out.push("", sgr("1", inner));
+      continue;
+    }
     const [, command = "", text = ""] = /^##\[(\w+)\](.*)$/.exec(line) ?? [];
     const style = COMMAND_STYLE[command];
     if (command === "group") {
@@ -381,16 +396,4 @@ export function readableActionsLog(log: string): string {
     else out.push(inGroup ? sgr("2", line) : line);
   }
   return out.join("\n");
-}
-
-/** Keeps only the failing step's section of a job log, which is what you actually read. */
-export function failingSection(log: string, maxLines = 400): string {
-  const lines = log.split(/\r?\n/).map((line) => line.replace(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z /, ""));
-  const errorIndex = lines.findIndex((line) => line.startsWith("##[error]"));
-  if (errorIndex < 0) return lines.slice(-maxLines).join("\n");
-  let start = errorIndex;
-  while (start > 0 && !lines[start]?.startsWith("##[group]")) start--;
-  // A step that prints a lot before failing: keep what leads up to the error, never cut the error itself off.
-  if (errorIndex - start >= maxLines) start = errorIndex - Math.floor((maxLines * 3) / 4);
-  return lines.slice(start, Math.min(lines.length, start + maxLines)).join("\n");
 }

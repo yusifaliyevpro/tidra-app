@@ -28,7 +28,7 @@ function useRunState(id: string, enabled: boolean): State {
 /** A finished chip stays this long (paused while hovered), then leaves; a failed one stays until closed. */
 export const DONE_CHIP_MS = 6000;
 
-export function chipLabel(work: DismissedWork, state: State): string {
+function chipLabel(work: DismissedWork, state: State): string {
   if (work.kind === "process") return work.label;
   const name = work.name ? ` ${work.name}` : "";
   if (state === "running") return `Updating${name}`;

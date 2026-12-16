@@ -1,9 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PALETTE_SHORTCUT } from "@/app/accelerator";
 import { MODULES } from "@/app/modules";
-import { useGlobalShortcuts } from "@/app/shortcuts";
+import { useGlobalShortcuts, useListKeys } from "@/app/shortcuts";
 
 const navigate = vi.hoisted(() => vi.fn<(options: { to: string }) => Promise<void>>());
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
@@ -56,5 +57,39 @@ describe("useGlobalShortcuts", () => {
     await userEvent.keyboard(target?.key ?? "");
     vi.useRealTimers();
     expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
+function List() {
+  const [selected, setSelected] = useState<string>();
+  const cursorShown = useListKeys({ ids: ["a", "b"], selected, onSelect: setSelected });
+  return (
+    <>
+      <button type="button" onClick={() => setSelected("a")}>
+        Row a
+      </button>
+      <output>{cursorShown ? `on ${selected}` : "hidden"}</output>
+    </>
+  );
+}
+
+describe("useListKeys", () => {
+  it("doesn't leave a clicked row looking hovered", async () => {
+    render(<List />);
+    await userEvent.click(screen.getByRole("button", { name: "Row a" }));
+    expect(screen.getByRole("status").textContent).toBe("hidden");
+  });
+
+  it("shows the cursor while the keyboard moves it, until the mouse moves", async () => {
+    render(<List />);
+    await userEvent.click(screen.getByRole("button", { name: "Row a" }));
+    await userEvent.keyboard("j");
+    expect(screen.getByRole("status").textContent).toBe("on b");
+    // Scrolling the row into view can fire a move under a mouse that stands still.
+    fireEvent.mouseMove(window, { screenX: 5, screenY: 5 });
+    fireEvent.mouseMove(window, { screenX: 5, screenY: 5 });
+    expect(screen.getByRole("status").textContent).toBe("on b");
+    fireEvent.mouseMove(window, { screenX: 9, screenY: 5 });
+    expect(screen.getByRole("status").textContent).toBe("hidden");
   });
 });

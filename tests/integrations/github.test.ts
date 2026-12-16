@@ -3,7 +3,6 @@ import type { CachedResponse } from "@/engine/registry";
 import {
   checkState,
   createGitHub,
-  failingSection,
   readableActionsLog,
   GitHubError,
   runFailed,
@@ -245,31 +244,6 @@ it.for([
   expect(checkState(withState(state))).toBe(expected);
 });
 
-describe("failingSection", () => {
-  it("keeps the failing step's group, without timestamps", () => {
-    const log = [
-      "2026-11-01T00:00:00.0000000Z ##[group]Install",
-      "2026-11-01T00:00:01.0000000Z ok",
-      "2026-11-01T00:00:02.0000000Z ##[endgroup]",
-      "2026-11-01T00:00:03.0000000Z ##[group]Test",
-      "2026-11-01T00:00:04.0000000Z FAIL a.test.ts",
-      "2026-11-01T00:00:05.0000000Z ##[error]Process completed with exit code 1.",
-    ].join("\n");
-    expect(failingSection(log)).toBe("##[group]Test\nFAIL a.test.ts\n##[error]Process completed with exit code 1.");
-  });
-
-  it("returns the end of the log when nothing is marked as an error", () => {
-    expect(failingSection("a\nb\nc", 2)).toBe("b\nc");
-  });
-
-  it("always includes the error line", () => {
-    const log = ["##[group]Build", ...Array.from({ length: 500 }, (_, i) => `line ${i}`), "##[error]Build failed"].join(
-      "\n",
-    );
-    expect(failingSection(log)).toContain("##[error]Build failed");
-  });
-});
-
 describe("runFailed", () => {
   it.for([
     ["failure", true],
@@ -307,5 +281,12 @@ describe("readableActionsLog", () => {
     expect(text).toContain("\x1b[2mshell: bash\x1b[0m");
     expect(text).toContain("\nFAIL a.test.ts\n");
     expect(text).toContain("\x1b[1;31mError: Exit 1\x1b[0m");
+  });
+
+  it("names an action's inner steps and drops their ids", () => {
+    const text = readableActionsLog(
+      "##[start-action display=Parse toolchain version;id=__parallel_0_1.parse]\nok\n##[end-action id=__parallel_0_1.parse;outcome=success]",
+    );
+    expect(text).toBe("\n\x1b[1mParse toolchain version\x1b[0m\nok");
   });
 });

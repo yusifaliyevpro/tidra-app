@@ -41,7 +41,6 @@ export function AppUpdateButton() {
     <Button
       size="sm"
       variant="primary"
-      className="no-drag"
       title={`Tidra ${update.version} is available`}
       icon={<ArrowDownToLine className="size-3.5" />}
       loading={install.isPending}

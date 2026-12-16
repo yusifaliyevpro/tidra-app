@@ -151,12 +151,32 @@ function FilterBar({
   );
 }
 
+/** The rows to show, in screen order, with the selected one and how many each filter would show. */
+function projectList(
+  rows: Row[],
+  health: Map<string, ProjectHealth>,
+  filter: Filter,
+  query: string,
+  sel: string | undefined,
+) {
+  const groups = groupProjects(visibleRows(rows, health, filter, query));
+  const listed = groups.flatMap(([, members]) => members);
+  return {
+    groups,
+    ids: listed.map((r) => r.project.id),
+    selectedRow: listed.find((r) => r.project.id === sel),
+    counts: Object.fromEntries(
+      FILTERS.map((f) => [f, rows.filter(({ project }) => matches[f](health.get(project.id))).length]),
+    ),
+  };
+}
+
 function Projects() {
   const navigate = useNavigate();
   const search = Route.useSearch();
   const setSearch = Route.useNavigate();
   useFreshGit();
-  const { data: rows, isPending } = useReports();
+  const { data: rows = [], isPending } = useReports();
   const { data: home } = useHome();
   const [adding, setAdding] = useState(false);
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
@@ -165,18 +185,16 @@ function Projects() {
   const query = (search.q ?? "").trim().toLowerCase();
   const update = (patch: Partial<typeof search>) => void setSearch({ search: { ...search, ...patch }, replace: true });
 
-  const health = new Map((home?.health ?? []).map((h) => [h.id, h]));
-  const visible = visibleRows(rows ?? [], health, filter, query);
-  const groups = groupProjects(visible);
-  const ids = groups.flatMap(([, members]) => members.map((r) => r.project.id));
-  const selected = search.sel && ids.includes(search.sel) ? search.sel : undefined;
+  const health = new Map(home?.health.map((h) => [h.id, h]));
+  const { groups, ids, selectedRow, counts } = projectList(rows, health, filter, query, search.sel);
+  const selected = selectedRow?.project.id;
   const toggleChecked = (id: string) =>
     setChecked((previous) => {
       const next = new Set(previous);
       if (!next.delete(id)) next.add(id);
       return next;
     });
-  useListKeys({
+  const cursorShown = useListKeys({
     ids,
     selected,
     onSelect: (id) => update({ sel: id }),
@@ -193,11 +211,6 @@ function Projects() {
     onClosePeek: () => update({ peek: undefined }),
   });
 
-  const counts = Object.fromEntries(
-    FILTERS.map((f) => [f, (rows ?? []).filter(({ project }) => matches[f](health.get(project.id))).length]),
-  );
-  const peeked = search.peek && selected ? visible.find((r) => r.project.id === selected) : undefined;
-
   return (
     <Page
       title="Projects"
@@ -210,7 +223,7 @@ function Projects() {
         </>
       }
       toolbar={
-        rows?.length ? (
+        rows.length > 0 ? (
           <FilterBar
             inputRef={filterInput}
             query={search.q ?? ""}
@@ -223,25 +236,16 @@ function Projects() {
       }
       className="flex"
     >
-      {isPending ? null : rows?.length === 0 ? (
-        <div className="flex-1">
-          <Empty
-            title="No projects"
-            action={
-              <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>
-                Add projects
-              </Button>
-            }
-          />
-        </div>
+      {isPending ? null : rows.length === 0 ? (
+        <NoProjects onAdd={() => setAdding(true)} />
       ) : (
         <ProjectsBody
           groups={groups}
           health={health}
-          selected={selected}
+          highlighted={cursorShown || search.peek ? selected : undefined}
           checked={checked}
-          checkedRows={(rows ?? []).filter((r) => checked.has(r.project.id))}
-          peeked={peeked}
+          checkedRows={rows.filter((r) => checked.has(r.project.id))}
+          peeked={search.peek ? selectedRow : undefined}
           onSelect={(id) => update({ sel: id })}
           onCheck={toggleChecked}
           onClearChecks={() => setChecked(new Set())}
@@ -255,10 +259,25 @@ function Projects() {
   );
 }
 
+function NoProjects({ onAdd }: { onAdd: () => void }) {
+  return (
+    <div className="flex-1">
+      <Empty
+        title="No projects"
+        action={
+          <Button variant="primary" icon={<Plus className="size-4" />} onClick={onAdd}>
+            Add projects
+          </Button>
+        }
+      />
+    </div>
+  );
+}
+
 function ProjectsBody({
   groups,
   health,
-  selected,
+  highlighted,
   checked,
   checkedRows,
   peeked,
@@ -271,7 +290,7 @@ function ProjectsBody({
 }: {
   groups: [Group | undefined, Row[]][];
   health: Map<string, ProjectHealth>;
-  selected: string | undefined;
+  highlighted: string | undefined;
   checked: ReadonlySet<string>;
   checkedRows: Row[];
   peeked: Row | undefined;
@@ -298,7 +317,7 @@ function ProjectsBody({
           <ProjectList
             groups={groups}
             health={health}
-            selected={selected}
+            highlighted={highlighted}
             checked={checked}
             onSelect={onSelect}
             onCheck={onCheck}
@@ -322,7 +341,7 @@ const COLUMNS = tableColumns(["20px", "16px", "1fr", "220px", "36px", "36px", "3
 function ProjectList({
   groups,
   health,
-  selected,
+  highlighted,
   checked,
   onSelect,
   onCheck,
@@ -330,7 +349,7 @@ function ProjectList({
 }: {
   groups: [Group | undefined, Row[]][];
   health: Map<string, ProjectHealth>;
-  selected: string | undefined;
+  highlighted: string | undefined;
   checked: ReadonlySet<string>;
   onSelect: (id: string) => void;
   onCheck: (id: string) => void;
@@ -388,7 +407,7 @@ function ProjectList({
                       row={row}
                       health={health.get(row.project.id)}
                       checking={checking}
-                      selected={selected === row.project.id}
+                      highlighted={highlighted === row.project.id || menu?.row.project.id === row.project.id}
                       checked={checked.has(row.project.id)}
                       anyChecked={checked.size > 0}
                       grouped={Boolean(group)}
@@ -483,7 +502,7 @@ function ProjectRow({
   row: { project, report },
   health,
   checking,
-  selected,
+  highlighted,
   checked,
   anyChecked,
   grouped,
@@ -494,7 +513,7 @@ function ProjectRow({
   row: Row;
   health: ProjectHealth | undefined;
   checking: boolean;
-  selected: boolean;
+  highlighted: boolean;
   checked: boolean;
   anyChecked: boolean;
   grouped: boolean;
@@ -506,12 +525,12 @@ function ProjectRow({
   return (
     <div
       data-row-id={project.id}
-      aria-current={selected || undefined}
+      aria-current={highlighted || undefined}
       className={cn(
         COLS,
         // The overlay button takes clicks on empty space; links, buttons and fields stay clickable above it.
         "group relative h-9 border-b border-line px-5 transition-colors duration-[80ms] [&_a]:pointer-events-auto [&_button]:pointer-events-auto [&_input]:pointer-events-auto [&>*]:pointer-events-none [&>*]:relative [&>*]:z-[1]",
-        checked ? "bg-accent-bg" : selected ? "bg-selected" : "hover:bg-hover",
+        checked ? "bg-accent-bg" : highlighted ? "bg-selected" : "hover:bg-hover",
       )}
       style={COLUMNS}
     >

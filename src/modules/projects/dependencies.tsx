@@ -72,7 +72,6 @@ export function Dependencies({
   report: ProjectReport;
   onStarted: (runId: string) => void;
 }) {
-  const svc = useServices();
   const entries = ORDER.flatMap((bump) => report.outdated.filter((e) => e.bump === bump));
   const waiting = report.waiting ?? [];
   const keys = entries.map(keyOf);
@@ -92,25 +91,8 @@ export function Dependencies({
     },
   });
 
-  const picks = () => chosen.map((entry) => ({ entry, version: targets[keyOf(entry)] ?? entry.latest }));
-  const update = useMutation({
-    mutationFn: () => startUpdate(svc, projectId, picks()),
-    onSuccess: (id) => {
-      onStarted(id);
-      setPicked(new Set());
-    },
-    onError: toastError,
-  });
-
   if (entries.length === 0 && waiting.length === 0) {
-    return (
-      <div className="p-5">
-        {report.registryErrors.length > 0 ? (
-          <ErrorNote>Could not check {report.registryErrors.map((e) => e.name).join(", ")}.</ErrorNote>
-        ) : null}
-        <Empty title="Up to date" />
-      </div>
-    );
+    return <UpToDate errors={report.registryErrors} />;
   }
 
   const current = [...entries, ...waiting].find((e) => keyOf(e) === selected) ?? entries[0] ?? waiting[0];
@@ -168,42 +150,84 @@ export function Dependencies({
           }
         />
       </div>
-      <footer className="flex h-12 shrink-0 items-center gap-3 border-t border-line pr-5">
-        <label className="flex h-full items-center gap-2.5 pr-2 pl-4 text-sm text-muted">
-          <Checkbox
-            label="Select all updates"
-            checked={checkState(chosen.length, entries.length)}
-            disabled={entries.length === 0}
-            onChange={() => toggle(keys)}
-          />
-          {chosen.length > 0 ? `${chosen.length} selected` : `All ${entries.length}`}
-        </label>
-        <span className="ml-auto truncate text-sm text-faint">
-          {report.checks.length > 0 ? `Checks: ${report.checks.join(", ")}` : "No checks detected"}
-        </span>
-        <Button
-          variant="ghost"
-          aria-label="Copy update command"
-          title={chosen.length === 0 ? "Select packages to copy their update command" : "Copy update command"}
-          icon={<Copy className="size-4" />}
-          disabled={chosen.length === 0}
-          onClick={() =>
-            void updateCommands(svc, projectId, picks())
-              .then((text) => navigator.clipboard.writeText(text))
-              .then(() => toast("Copied the update command."))
-              .catch(toastError)
-          }
-        />
-        <Button
-          variant="primary"
-          disabled={chosen.length === 0}
-          loading={update.isPending}
-          onClick={() => update.mutate()}
-        >
-          {chosen.length > 1 ? `Update ${chosen.length} packages` : "Update"}
-        </Button>
-      </footer>
+      <UpdateFooter
+        projectId={projectId}
+        checks={report.checks}
+        picks={chosen.map((entry) => ({ entry, version: targets[keyOf(entry)] ?? entry.latest }))}
+        total={entries.length}
+        onToggleAll={() => toggle(keys)}
+        onStarted={(runId) => {
+          onStarted(runId);
+          setPicked(new Set());
+        }}
+      />
     </div>
+  );
+}
+
+function UpToDate({ errors }: { errors: ProjectReport["registryErrors"] }) {
+  return (
+    <div className="p-5">
+      {errors.length > 0 ? <ErrorNote>Could not check {errors.map((e) => e.name).join(", ")}.</ErrorNote> : null}
+      <Empty title="Up to date" />
+    </div>
+  );
+}
+
+/** Select all, what will be checked, and the update itself. */
+function UpdateFooter({
+  projectId,
+  checks,
+  picks,
+  total,
+  onToggleAll,
+  onStarted,
+}: {
+  projectId: string;
+  checks: string[];
+  picks: { entry: OutdatedEntry; version: string }[];
+  total: number;
+  onToggleAll: () => void;
+  onStarted: (runId: string) => void;
+}) {
+  const svc = useServices();
+  const update = useMutation({
+    mutationFn: () => startUpdate(svc, projectId, picks),
+    onSuccess: onStarted,
+    onError: toastError,
+  });
+  const none = picks.length === 0;
+  return (
+    <footer className="flex h-12 shrink-0 items-center gap-3 border-t border-line pr-5">
+      <label className="flex h-full items-center gap-2.5 pr-2 pl-4 text-sm text-muted">
+        <Checkbox
+          label="Select all updates"
+          checked={checkState(picks.length, total)}
+          disabled={total === 0}
+          onChange={onToggleAll}
+        />
+        {none ? `All ${total}` : `${picks.length} selected`}
+      </label>
+      <span className="ml-auto truncate text-sm text-faint">
+        {checks.length > 0 ? `Checks: ${checks.join(", ")}` : "No checks detected"}
+      </span>
+      <Button
+        variant="ghost"
+        aria-label="Copy update command"
+        title={none ? "Select packages to copy their update command" : "Copy update command"}
+        icon={<Copy className="size-4" />}
+        disabled={none}
+        onClick={() =>
+          void updateCommands(svc, projectId, picks)
+            .then((text) => navigator.clipboard.writeText(text))
+            .then(() => toast("Copied the update command."))
+            .catch(toastError)
+        }
+      />
+      <Button variant="primary" disabled={none} loading={update.isPending} onClick={() => update.mutate()}>
+        {picks.length > 1 ? `Update ${picks.length} packages` : "Update"}
+      </Button>
+    </footer>
   );
 }
 

@@ -23,10 +23,13 @@ export function Log({
 }) {
   const ref = useRef<HTMLPreElement>(null);
   const pinned = useRef(true);
+  const lastTop = useRef(0);
 
   useEffect(() => {
     const el = ref.current;
-    if (el && pinned.current && text.length > 0) el.scrollTop = el.scrollHeight;
+    if (!el || !pinned.current || text.length === 0) return;
+    el.scrollTop = el.scrollHeight;
+    lastTop.current = el.scrollTop;
   }, [text]);
 
   const spans = tailColored(parseAnsi(collapseCarriageReturns(text)));
@@ -35,7 +38,10 @@ export function Log({
       ref={ref}
       onScroll={(e) => {
         const el = e.currentTarget;
-        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        // Only scrolling up unpins: fast output can outgrow our own scroll before its event arrives.
+        if (el.scrollHeight - el.scrollTop - el.clientHeight < 24) pinned.current = true;
+        else if (el.scrollTop < lastTop.current) pinned.current = false;
+        lastTop.current = el.scrollTop;
       }}
       className={cn(
         "overflow-auto rounded-md border border-line bg-log p-3 font-mono text-sm leading-[18px] whitespace-pre-wrap text-fg",

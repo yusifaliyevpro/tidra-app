@@ -22,7 +22,7 @@ function WindowButton({
       title={label}
       onClick={onClick}
       className={cn(
-        "flex h-7 w-9 items-center justify-center rounded-md text-muted transition-colors duration-[80ms] no-drag hover:text-fg",
+        "flex h-7 w-9 items-center justify-center rounded-md text-muted transition-colors duration-[80ms] hover:text-fg",
         danger ? "hover:bg-[#c42b1c] hover:text-white" : "hover:bg-hover",
       )}
     >
@@ -53,11 +53,9 @@ export function WindowButtons({ className }: { className?: string }) {
 /** Window chrome for screens outside the shell (onboarding, startup errors): drag area, mark, window buttons. */
 export function Titlebar() {
   return (
-    <div data-tauri-drag-region className="flex h-10 shrink-0 items-center gap-2 pr-2 pl-4 drag">
+    <div data-tauri-drag-region="deep" className="flex h-10 shrink-0 items-center gap-2 pr-2 pl-4">
       <img src="/logo.svg" alt="" className="size-4" draggable={false} />
-      <span data-tauri-drag-region className="text-sm font-medium text-muted">
-        Tidra
-      </span>
+      <span className="text-sm font-medium text-muted">Tidra</span>
       <WindowButtons className="ml-auto" />
     </div>
   );
