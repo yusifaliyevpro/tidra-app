@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useServices } from "@/app/services";
 import { SECRET_KEYS } from "@/core/secrets";
+import { ghCliToken } from "@/services/github-token";
 import { Button } from "@/ui/button";
 import { ExternalLink } from "@/ui/markdown";
 import { toast, toastError } from "@/ui/toast";
@@ -13,9 +14,8 @@ export function GitHubSettings() {
   const svc = useServices();
   const fromCli = useMutation({
     mutationFn: async () => {
-      const result = await svc.io.run("gh", ["auth", "token"]);
-      const token = result.stdout.trim();
-      if (result.code !== 0 || !token) throw new Error("GitHub CLI isn't signed in. Run gh auth login first.");
+      const token = await ghCliToken(svc.io);
+      if (!token) throw new Error("GitHub CLI isn't signed in. Run gh auth login first.");
       await svc.setSecret(SECRET_KEYS.github, token);
     },
     onSuccess: () => toast("Using the GitHub CLI token."),
