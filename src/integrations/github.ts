@@ -210,23 +210,36 @@ export interface RateLimit {
 export function createGitHub(options: {
   fetch: typeof globalThis.fetch;
   token?: string;
+  /** Called when GitHub answers 401; a different token is tried once. */
+  renewToken?: (rejected: string) => Promise<string | undefined>;
   /** ETag cache for GETs: a 304 answer does not count against the rate limit. */
   cache?: HttpCache;
 }) {
   const API = "https://api.github.com";
+  let token = options.token;
   const headers = (extra: HeadersInit | undefined) => {
     const merged = new Headers(extra);
     merged.set("accept", "application/vnd.github+json");
     merged.set("x-github-api-version", "2022-11-28");
-    if (options.token) merged.set("authorization", `Bearer ${options.token}`);
+    if (token) merged.set("authorization", `Bearer ${token}`);
     return merged;
   };
 
   async function request(path: string, init: RequestInit = {}): Promise<Response> {
-    const response = await fetchWithRetry(options.fetch, path.startsWith("http") ? path : `${API}${path}`, {
-      ...init,
-      headers: headers(init.headers),
-    });
+    const send = () =>
+      fetchWithRetry(options.fetch, path.startsWith("http") ? path : `${API}${path}`, {
+        ...init,
+        headers: headers(init.headers),
+      });
+    const sentToken = token;
+    let response = await send();
+    if (response.status === 401 && sentToken && options.renewToken) {
+      const renewed = await options.renewToken(sentToken);
+      if (renewed && renewed !== sentToken) {
+        token = renewed;
+        response = await send();
+      }
+    }
     if (response.status === 304) return response;
     if (!response.ok) {
       const limited = response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0";
@@ -260,7 +273,7 @@ export function createGitHub(options: {
   }
 
   async function graphql(query: string, variables: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
-    if (!options.token) throw new GitHubError("A GitHub token is required for this view.", 401);
+    if (!token) throw new GitHubError("A GitHub token is required for this view.", 401);
     const body = await json("/graphql", GraphQlBody, { method: "POST", body: JSON.stringify({ query, variables }) });
     if (body.errors?.length && !body.data) throw new GitHubError(body.errors[0]?.message ?? "GraphQL error", 200);
     return body.data ?? {};

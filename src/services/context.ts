@@ -5,12 +5,13 @@ import { createDb } from "@/core/db/client";
 import type { SqlDriver } from "@/core/db/driver";
 import { bundledMigrations, migrate } from "@/core/db/migrate";
 import { createScheduler, type JobState, type Scheduler } from "@/core/scheduler";
-import { keychain, memorySecrets, SECRET_KEYS, type SecretKey, type SecretStore } from "@/core/secrets";
+import { keychain, memorySecrets, type SecretKey, type SecretStore } from "@/core/secrets";
 import { createStore, type Store } from "@/core/store";
 import type { Io } from "@/engine/io";
 import type { NpmConfig } from "@/engine/npmrc";
 import { createRegistryClient, type RegistryClient } from "@/engine/registry";
 import { createGitHub, type GitHub } from "@/integrations/github";
+import { readGitHubToken } from "@/services/github-token";
 import { stampSecret, SYNCED_TABLE_META } from "@/sync/engine";
 import { createClock, type Clock } from "@/sync/hlc";
 
@@ -53,7 +54,7 @@ export async function createServices(options: { io: Io; driver: SqlDriver; previ
   const clock = createClock(deviceId, Date.now, await latestHlc(driver));
   const store = createStore(createDb(driver), clock);
   const base = preview ? memorySecrets() : keychain;
-  // Every repo in a refresh makes a GitHub client; the token only changes through these two calls.
+  // Every repo in a refresh makes a GitHub client, so the token is kept until it changes or GitHub rejects it.
   let githubToken: Promise<string | undefined> | undefined;
   const secrets: SecretStore = {
     ...base,
@@ -65,6 +66,22 @@ export async function createServices(options: { io: Io; driver: SqlDriver; previ
       githubToken = undefined;
       return base.delete(key);
     },
+  };
+
+  const currentGitHubToken = async () => {
+    const reading = (githubToken ??= readGitHubToken(io, secrets));
+    try {
+      return await reading;
+    } catch (error) {
+      if (githubToken === reading) githubToken = undefined;
+      throw error;
+    }
+  };
+  // Requests that fail together share one new read: only the first still finds the rejected token kept.
+  const renewGitHubToken = async (rejected: string) => {
+    const reading = githubToken;
+    if ((await reading) === rejected && githubToken === reading) githubToken = undefined;
+    return currentGitHubToken();
   };
 
   const queryClient = new QueryClient({
@@ -107,13 +124,8 @@ export async function createServices(options: { io: Io; driver: SqlDriver; previ
       return client;
     },
     async github() {
-      githubToken ??= secrets.get(SECRET_KEYS.github);
-      const reading = githubToken;
-      const token = await reading.catch((error: unknown) => {
-        if (githubToken === reading) githubToken = undefined;
-        throw error;
-      });
-      return createGitHub({ fetch: io.fetch, token, cache: store.httpCache });
+      const token = await currentGitHubToken();
+      return createGitHub({ fetch: io.fetch, token, renewToken: renewGitHubToken, cache: store.httpCache });
     },
     async setSecret(key, value) {
       if (value) await secrets.set(key, value);

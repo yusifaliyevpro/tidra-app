@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SECRET_KEYS } from "@/core/secrets";
 import { emptyConfig, parseNpmrc } from "@/engine/npmrc";
 import { createServices } from "@/services/context";
-import { memoryIo } from "../support/memory-io";
+import { jsonResponse, memoryIo, ok } from "../support/memory-io";
 import { nodeSqliteDriver } from "../support/node-sqlite";
 
 afterEach(() => vi.useRealTimers());
@@ -68,6 +68,29 @@ describe("createServices", () => {
   });
 });
 
+/** A gh whose token `rotate` replaces, and a GitHub that only accepts the current one. */
+async function withGh(stored: string, options: { signedIn?: boolean } = {}) {
+  let current = "gho_1";
+  const sent: (string | null)[] = [];
+  const io = memoryIo(
+    {},
+    {
+      run: () => (options.signedIn === false ? { code: 1, stdout: "", stderr: "not logged in" } : ok(`${current}\n`)),
+      fetch: async (_url, init) => {
+        const auth = new Headers(init?.headers).get("authorization");
+        sent.push(auth);
+        return auth === `Bearer ${current}`
+          ? jsonResponse({ resources: { core: { limit: 5000, remaining: 4000 } } })
+          : jsonResponse({ message: "Bad credentials" }, { status: 401 });
+      },
+    },
+  );
+  const driver = nodeSqliteDriver();
+  const svc = await createServices({ io, driver, preview: true });
+  await svc.setSecret(SECRET_KEYS.github, stored);
+  return { svc, io, sent, rotate: (next: string) => (current = next), close: () => driver.close() };
+}
+
 describe("the GitHub client", () => {
   it("asks the keychain once, however many clients are made", async () => {
     const driver = nodeSqliteDriver();
@@ -76,5 +99,41 @@ describe("the GitHub client", () => {
     for (let i = 0; i < 5; i++) await svc.github();
     driver.close();
     expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the current token from gh when the saved one came from gh", async () => {
+    const { svc, io, sent, close } = await withGh("gho_expired");
+    await (await svc.github()).rateLimit();
+    await (await svc.github()).rateLimit();
+    close();
+    expect(sent).toEqual(["Bearer gho_1", "Bearer gho_1"]);
+    expect(io.runs).toHaveLength(1);
+  });
+
+  it("asks gh once more when GitHub rejects the token, however many requests fail", async () => {
+    const { svc, io, rotate, close } = await withGh("gho_1");
+    const github = await svc.github();
+    await github.rateLimit();
+    const other = await svc.github();
+    rotate("gho_2");
+    await Promise.all([github.rateLimit(), github.rateLimit(), other.rateLimit()]);
+    await github.rateLimit();
+    close();
+    expect(io.runs).toHaveLength(2);
+  });
+
+  it("falls back to the saved token when gh can't give one", async () => {
+    const { svc, sent, close } = await withGh("gho_1", { signedIn: false });
+    await (await svc.github()).rateLimit();
+    close();
+    expect(sent).toEqual(["Bearer gho_1"]);
+  });
+
+  it("never replaces a token the user created with gh's", async () => {
+    const { svc, io, sent, close } = await withGh("ghp_mine");
+    await expect((await svc.github()).rateLimit()).rejects.toThrow("Bad credentials");
+    close();
+    expect(sent).toEqual(["Bearer ghp_mine"]);
+    expect(io.runs).toHaveLength(0);
   });
 });
