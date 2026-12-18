@@ -6,8 +6,7 @@ trustPolicy: "no-downgrade"
 trustPolicyExcludePrune: true
 trustPolicyExclude:
   - semver@6.3.1
-allowBuilds:
-  esbuild: true
+  - "@vercel/**"
 skills:
   dirs:
     - ".agents/skills"
@@ -18,3 +17,5 @@ permissions:
     skills: true
   ai:
     skills: true
+  esbuild:
+    build: true
