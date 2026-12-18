@@ -7,15 +7,12 @@ trustPolicyExcludePrune: true
 trustPolicyExclude:
   - semver@6.3.1
   - "@vercel/**"
-skills:
-  dirs:
-    - ".agents/skills"
+allowBuilds:
+  esbuild: true
 permissions:
-  "@tanstack/react-router":
+  '@tanstack/react-router':
     skills: true
-  "@tanstack/router-plugin":
+  '@tanstack/router-plugin':
     skills: true
   ai:
     skills: true
-  esbuild:
-    build: true
