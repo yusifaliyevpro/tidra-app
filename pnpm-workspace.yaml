@@ -11,8 +11,6 @@ allowBuilds:
 skills:
   dirs:
     - ".agents/skills"
-minimumReleaseAgeExclude:
-  - greenly@1.4.0
 permissions:
   "@tanstack/react-router":
     skills: true

@@ -11,7 +11,7 @@ export default defineConfig({
     { name: "Vitest", command: "pnpm test" },
     { name: "React Doctor", command: "pnpm react-doctor" },
     { name: "Rustfmt", command: `cargo fmt ${cargo} --check`, onFail: `cargo fmt ${cargo}` },
-    { name: "Clippy", command: `cargo clippy ${cargo} --all-targets -- -D warnings` },
-    { name: "Cargo test", command: `cargo test ${cargo}` },
+    { name: "Clippy", command: `cargo clippy ${cargo} --all-targets -- -D warnings`, when: ["ci", "agent"] },
+    { name: "Cargo test", command: `cargo test ${cargo}`, when: ["ci", "agent"] },
   ],
 });
