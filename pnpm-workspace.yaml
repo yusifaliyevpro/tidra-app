@@ -10,9 +10,9 @@ trustPolicyExclude:
 allowBuilds:
   esbuild: true
 permissions:
-  '@tanstack/react-router':
+  "@tanstack/react-router":
     skills: true
-  '@tanstack/router-plugin':
+  "@tanstack/router-plugin":
     skills: true
   ai:
     skills: true
