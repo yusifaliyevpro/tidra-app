@@ -295,7 +295,10 @@ async function alignAll(svc: ReturnType<typeof useServices>, name: string, versi
       if (!entry || (entry.current && semver.valid(entry.current) && semver.gte(entry.current, version))) return [];
       return [{ projectId: project.id, name: project.name, picks: [{ entry, version }] }];
     });
-    if (plans.length === 0) return toast(`${name} is already at ${version} everywhere.`);
+    if (plans.length === 0) {
+      toast(`${name} is already at ${version} everywhere.`);
+      return;
+    }
     startBatch(svc, plans);
     toast(
       `Updating ${name} in ${plans.length} ${plans.length === 1 ? "project" : "projects"}. Results show on Overview.`,

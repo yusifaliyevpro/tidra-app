@@ -23,7 +23,10 @@ export function Popover({
   const open = position !== undefined;
   const close = () => setPosition(undefined);
   const toggle = (event: MouseEvent<HTMLElement>) => {
-    if (open) return close();
+    if (open) {
+      close();
+      return;
+    }
     const rect = event.currentTarget.getBoundingClientRect();
     setPosition({ top: rect.bottom + 4, left: rect.left, right: window.innerWidth - rect.right, anchorTop: rect.top });
   };

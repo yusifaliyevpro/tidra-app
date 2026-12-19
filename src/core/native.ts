@@ -26,7 +26,10 @@ export async function spawn(program: string, args: string[], options: RunOptions
   // Tauri's Channel exposes a single `onmessage` handler, not EventTarget.
   // oxlint-disable-next-line unicorn/prefer-add-event-listener
   channel.onmessage = (event) => {
-    if (event.kind === "exit") return resolve(event.code);
+    if (event.kind === "exit") {
+      resolve(event.code);
+      return;
+    }
     const stream: OutputStream = event.kind;
     if (stream === "stdout") stdout = keep(stdout + event.data);
     else stderr = keep(stderr + event.data);

@@ -25,10 +25,14 @@ export function ShortcutInput({
       onKeyDown={(event) => {
         if (!recording) return;
         event.preventDefault();
-        if (event.key === "Escape") return setRecording(false);
+        if (event.key === "Escape") {
+          setRecording(false);
+          return;
+        }
         if (event.key === "Backspace" || event.key === "Delete") {
           setRecording(false);
-          return onChange("");
+          onChange("");
+          return;
         }
         const accelerator = acceleratorFromEvent(event);
         if (accelerator) {
