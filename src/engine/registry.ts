@@ -2,6 +2,7 @@ import * as z from "@zod/mini";
 import type { Io } from "./io";
 import { createLimit } from "./limit";
 import { authHeaderFor, packumentUrl, type NpmConfig } from "./npmrc";
+import { sleep as realSleep } from "./sleep";
 
 const Repository = z.union([
   z.string(),
@@ -57,14 +58,13 @@ export interface FetchRetryOptions {
 }
 
 const RETRYABLE = new Set([408, 425, 429, 500, 502, 503, 504]);
-const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** fetch with a per-attempt timeout and exponential backoff on network errors, 429 and 5xx. */
 export async function fetchWithRetry(
   fetcher: typeof globalThis.fetch,
   url: string,
   init: RequestInit,
-  { attempts = 3, timeoutMs = 15_000, baseDelayMs = 300, sleep = defaultSleep }: FetchRetryOptions = {},
+  { attempts = 3, timeoutMs = 15_000, baseDelayMs = 300, sleep = realSleep }: FetchRetryOptions = {},
 ): Promise<Response> {
   let lastError: unknown;
   for (let attempt = 0; attempt < attempts; attempt++) {

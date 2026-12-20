@@ -13,6 +13,9 @@ export default defineConfig({
   },
   test: {
     fsModuleCache: true,
+    // More workers are no faster locally and leave no CPU for anything else; CI uses Vitest's default.
+    maxWorkers: process.env.CI ? undefined : 8,
+    setupFiles: ["./tests/setup.ts"],
     mockReset: true,
     restoreMocks: true,
     unstubGlobals: true,

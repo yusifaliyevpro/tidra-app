@@ -158,7 +158,8 @@ Rules:
 - Tests live in `tests/`, mirroring `src/` (`tests/engine/spec.test.ts` for `src/engine/spec.ts`). No tests inside `src`.
 - `*.test.ts` → node env; `*.test.tsx` → jsdom with Testing Library.
 - Engine tests use an in-memory `Io` (`tests/support/memory-io.ts`) and real-shaped fixtures (lockfiles, manifests, registry documents).
-- Where git's own behaviour is the point (`tests/services/repos-git.test.ts`), tests run real git on throwaway repositories through `tests/support/node-io.ts`.
+- Where git's own behaviour is the point (`tests/services/repos-git*.test.ts`), tests run real git on throwaway repositories from `gitRepos()` (`tests/support/git-repos.ts`), which builds each layout once per file and copies it per test.
+- Retry delays are skipped in every test (`tests/setup.ts` mocks `src/engine/sleep.ts`).
 - Service and UI tests use real services over in-memory SQLite (`testServices()` in `tests/support/services.ts`) instead of casting partial fakes; fixtures for outdated entries and reports live there too.
 
 ## Status
