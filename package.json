@@ -46,7 +46,7 @@
     "ai": "7.1.15",
     "cmdk": "1.1.1",
     "cn": "0.5.2",
-    "dompurify": "3.5.1",
+    "dompurify": "3.5.2",
     "drizzle-orm": "0.45.4",
     "hash-wasm": "4.13.0",
     "jsonc-parser": "3.3.1",
