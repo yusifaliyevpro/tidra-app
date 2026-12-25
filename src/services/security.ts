@@ -3,6 +3,7 @@ import { inArray } from "drizzle-orm";
 import { dismissals } from "@/core/db/schema";
 import {
   batchQueries,
+  dropRustsecCopies,
   OSV_BATCH_LIMIT,
   OSV_BATCH_URL,
   OsvBatchSchema,
@@ -12,9 +13,11 @@ import {
   type Finding,
   type OsvVuln,
 } from "@/engine/advisories";
+import { ecosystemOf, type Ecosystem } from "@/engine/ecosystem";
 import { createLimit } from "@/engine/limit";
+import type { LockedPackage } from "@/engine/lockfile";
 import { fetchWithRetry } from "@/engine/registry";
-import { loadWorkspace } from "@/engine/workspace";
+import { directDependencies, loadWorkspace, type Workspace } from "@/engine/workspace";
 import type { Services } from "./context";
 import { cached, HOUR, readSnapshot, readSnapshots, writeSnapshot } from "./snapshot";
 
@@ -22,6 +25,8 @@ export interface SecurityReport {
   projectId: string;
   findings: Finding[];
   scanned: number;
+  /** Missing in reports from older versions, which only knew npm. */
+  ecosystem?: Ecosystem;
   error?: string;
   /** Lockfile hash the findings belong to; an unchanged lockfile skips OSV for a while. */
   lockfileHash?: string;
@@ -42,6 +47,20 @@ async function vulnDetails(svc: Services, id: string): Promise<OsvVuln | undefin
     return { vuln: data };
   }).catch(() => undefined);
   return hit?.vuln;
+}
+
+/** A Rust tree often holds two versions of a crate, one declared and one not, so there the version counts too. */
+function directCheck(workspace: Workspace): (pkg: LockedPackage) => boolean {
+  if (!workspace.cargo) {
+    const names = new Set(directDependencies(workspace).map((d) => d.name));
+    return (pkg) => names.has(pkg.name);
+  }
+  const locked = new Set(
+    workspace.cargo.dependencies.map(
+      (d) => `${d.name}@${workspace.lockfile.installed(d.importer, d.name, d.range) ?? ""}`,
+    ),
+  );
+  return (pkg) => locked.has(`${pkg.name}@${pkg.version}`);
 }
 
 export async function scanProject(
@@ -65,13 +84,8 @@ export async function scanProject(
       return previous;
     }
     const packages = workspace.lockfile.packages;
-    const direct = new Set(
-      workspace.importers.flatMap((i) => [
-        ...Object.keys(i.manifest.dependencies ?? {}),
-        ...Object.keys(i.manifest.devDependencies ?? {}),
-        ...Object.keys(i.manifest.optionalDependencies ?? {}),
-      ]),
-    );
+    const ecosystem = ecosystemOf(workspace.pm);
+    const isDirect = directCheck(workspace);
     const findings: Finding[] = [];
     let complete = true;
     for (let start = 0; start < packages.length; start += OSV_BATCH_LIMIT) {
@@ -79,7 +93,7 @@ export async function scanProject(
       const response = await fetchWithRetry(svc.io.fetch, OSV_BATCH_URL, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ queries: batchQueries(chunk) }),
+        body: JSON.stringify({ queries: batchQueries(chunk, ecosystem) }),
       });
       if (!response.ok) throw new Error(`OSV returned ${response.status}`);
       const data: unknown = await response.json();
@@ -92,15 +106,16 @@ export async function scanProject(
       const details = await Promise.all(hits.map((hit) => limit(() => vulnDetails(svc, hit.id))));
       for (const [i, hit] of hits.entries()) {
         const vuln = details[i];
-        if (vuln) findings.push(toFinding(vuln, hit.pkg, direct.has(hit.pkg.name)));
+        if (vuln) findings.push(toFinding(vuln, hit.pkg, isDirect(hit.pkg)));
         else complete = false;
       }
     }
     const unique = new Map(findings.map((f) => [`${f.id}:${f.name}@${f.version}`, f]));
     const report = {
       projectId,
-      findings: [...unique.values()],
+      findings: dropRustsecCopies([...unique.values()]),
       scanned: packages.length,
+      ecosystem,
       // Without the hash the next scan doesn't reuse this one, so a missing advisory is looked up again.
       lockfileHash: complete ? workspace.lockfileHash : undefined,
       updatedAt,
@@ -114,6 +129,7 @@ export async function scanProject(
       projectId,
       findings: previous?.findings ?? [],
       scanned: previous?.scanned ?? 0,
+      ecosystem: previous?.ecosystem,
       error: error instanceof Error ? error.message : String(error),
       updatedAt,
     };

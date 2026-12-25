@@ -53,7 +53,7 @@ Feature UI                           src/modules     pieces shared by routes: pr
 UI kit                               src/ui          Button, fields, Dialog, layout, Log, Markdown, toasts
 Services                             src/services    app logic on top of the engine: projects, updates, jobs, sync, reset…
 TS core                              src/core        db (Drizzle sqlite-proxy → Rust rusqlite), store, scheduler, secrets, native bridge
-TS engine (pure, no Tauri/React)     src/engine      pm, spec, workspace, lockfile, npmrc, registry, outdated, manifest, apply, git,
+TS engine (pure, no Tauri/React)     src/engine      pm, spec, workspace, lockfile, npmrc, registry, outdated, manifest, apply, git, cargo, crates,
                                                      changelog, advisories, actions, toolchain, discover
 Integrations                         src/integrations github, npm, deploy (Vercel/Netlify/Cloudflare), ai (Vercel AI SDK)
 Sync                                 src/sync        provider registry, E2EE vault, HLC, Turso + Supabase providers
@@ -73,7 +73,7 @@ Rules:
 - **Secrets** only via `src/core/secrets.ts` (keychain). Never in SQLite, logs or the repo. They sync only inside the encrypted vault.
 - **GitHub token**: one taken from the GitHub CLI (`gho_`) expires within hours, so it is never read back from the keychain alone: `readGitHubToken` (`src/services/github-token.ts`) asks `gh auth token`, which refreshes it, and a 401 asks once more and retries. The saved copy is only a fallback. Never abort that gh call: stopping it mid-refresh can sign the user out.
 - **Sync providers** implement `SyncProvider` and register in `src/sync/registry.ts`; they move encrypted envelopes only and never touch crypto.
-- **Project identity** is the normalized git remote plus the folder inside the repo (`subdir`), so a monorepo's `apps/*` are separate projects grouped under the repo. Discovery (`src/engine/discover.ts`) walks up to 4 levels and stops at the first `package.json` on each branch.
+- **Project identity** is the normalized git remote plus the folder inside the repo (`subdir`), so a monorepo's `apps/*` are separate projects grouped under the repo. Discovery (`src/engine/discover.ts`) walks up to 4 levels and stops at the first `package.json` or `Cargo.toml` on each branch; only a Tauri app's `src-tauri` is listed beside its `package.json`.
 - **Repo-level views** (git state, CI, Actions workflows, forks) work per repository through `listRepos()` (`src/services/repos.ts`), never per package, so a monorepo shows once.
 - **GitHub budget**: every GET goes through the ETag cache (304s are free). Home shows the budget from GitHub's free `/rate_limit` endpoint (`src/modules/github-limit.tsx`) only when fewer than 1,000 requests are left; it is polled each minute and after every background job. Don't fetch GitHub per package or per project when per repo will do.
 - **Notifications**: only news, never a backlog. Advisories notify when a high or critical one is new since the last scan (the first scan just records a baseline), one entry per project. The desktop only gets grouped messages: "You have new high security advisories" and "You have N new notifications". Only notify about fresh events (last 2 days).
@@ -116,6 +116,16 @@ Rules:
 - Catalog/override edits go through the `yaml` Document API to keep comments.
 - Retry 429/5xx/network with backoff; always clear abort timers.
 - Monorepo release tags (`expo-router@58.0.29`) only appear in Changelogs for packages the user depends on, unless the repo is watched.
+
+## Rust projects
+
+- A folder with a `Cargo.toml` and no `package.json` loads through `src/engine/cargo.ts` into the same `Workspace`, with `pm.name` `cargo` and its dependencies in `workspace.cargo` (never in the importers' manifests). Code that lists dependencies uses `directDependencies(workspace)`.
+- npm and crates.io share names (`uuid`), so anything that mixes projects keys packages by `packageId` (`src/engine/ecosystem.ts`): crates are `crate:<name>`, also in the synced `watchedPackages` setting.
+- Versions come from the sparse index (`src/engine/crates.ts`), which has yanks, publish times and Rust versions in one document. Only a crate's repository link needs the crates.io API.
+- A bare `1.2` means `^1.2` in Cargo.toml but `1.2.x` in semver: convert with `cargoRange` before any semver call.
+- Requirements keep their precision (`1` → `2`), and one that already allows the new version isn't touched: the update then only moves `Cargo.lock`. Tidra edits `Cargo.toml` itself (`editCargoToml`), runs `cargo update --workspace`, then pins each crate with `cargo update <crate>@<locked> --precise <version>`.
+- Versions needing a newer Rust than the project's `rust-version` are left out; `min-publish-age` from cargo's config plays the part of `minimumReleaseAge`.
+- OSV lists Rust advisories twice (GHSA and RUSTSEC); GitHub's copy wins because it carries the severity. Transitive crates are fixed with `cargo update`, not an override.
 
 ## Code style
 

@@ -222,3 +222,46 @@ describe("changelogFor paging and registries", () => {
     close();
   });
 });
+
+const crates = async (name: string, repository: string, tags: string[]) => {
+  const io = memoryIo(
+    {},
+    {
+      fetch: async (input) => {
+        const url = new Request(input).url;
+        if (url === `https://crates.io/api/v1/crates/${name}`) return jsonResponse({ crate: { repository } });
+        if (url.startsWith("https://api.github.com/")) return jsonResponse(tags.map((tag) => ghRelease(tag)));
+        return new Response("", { status: 404 });
+      },
+    },
+  );
+  return testServices(io);
+};
+
+describe("changelogs of crates", () => {
+  it("reads a crate's own releases from a repo that holds several", async () => {
+    const { svc, close } = await crates("tokio", "https://github.com/tokio-rs/tokio/tree/master/tokio", [
+      "tokio-util-1.5.0",
+      "tokio-1.5.0",
+      "tokio-1.4.0",
+    ]);
+    const result = await changelogFor(svc, "crate:tokio", "1.4.0", "1.5.0");
+    close();
+    expect(result.repo).toEqual({ owner: "tokio-rs", repo: "tokio", directory: "tokio" });
+    expect(result.entries.map((e) => [e.version, e.title])).toEqual([["1.5.0", "tokio-1.5.0"]]);
+  });
+
+  it("puts a watched crate on the timeline, with a digit in its name not read as a major", async () => {
+    const { svc, close } = await crates("sha2", "https://github.com/RustCrypto/hashes", ["sha2-v0.11.2", "md5-v1.0.0"]);
+    await setPackageWatched(svc, "crate:sha2", true);
+    const { items } = await buildTimeline(
+      svc,
+      new Map([
+        ["crate:sha2", ["ripen"]],
+        ["sha2", ["web"]],
+      ]),
+    );
+    close();
+    expect(items).toMatchObject([{ packageName: "sha2", tag: "sha2-v0.11.2", major: false, usedBy: ["ripen"] }]);
+  });
+});

@@ -168,7 +168,7 @@ describe("updateScript", () => {
       ...react,
       entry: { ...react.entry, usages: [{ importer: "apps/web", field: "dependencies", spec: "^18.3.1" }] },
     };
-    expect(updateScript(ws, [vite, webReact])).toBe(
+    expect(await updateScript(ws, [vite, webReact])).toBe(
       "pnpm add vite@8.3.5 --save-dev --save-exact --workspace-root\npnpm -C apps/web add react@^19.3.1",
     );
   });
@@ -176,7 +176,7 @@ describe("updateScript", () => {
   it("names catalog entries to edit by hand, then installs", async () => {
     const ws = await loadWorkspace(memoryIo({ "/r/package.json": "{}", "/r/pnpm-lock.yaml": "" }), "/r");
     const catalogReact: Selection = { ...react, entry: { ...react.entry, catalog: "default" } };
-    expect(updateScript(ws, [catalogReact])).toBe(
+    expect(await updateScript(ws, [catalogReact])).toBe(
       "# Set react to 19.3.1 in the pnpm-workspace.yaml catalog\npnpm install",
     );
   });

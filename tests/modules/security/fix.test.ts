@@ -3,6 +3,7 @@ import type { Finding } from "@/engine/advisories";
 import type { RunResult } from "@/engine/io";
 import { fixDirect, fixWithOverride } from "@/modules/security/fix";
 import { commitProject, hasUncommittedUpdate } from "@/services/pull-requests";
+import { cargoLock } from "../../support/cargo";
 import { memoryIo, ok } from "../../support/memory-io";
 import { testServices } from "../../support/services";
 
@@ -154,5 +155,39 @@ describe("fixWithOverride outcomes", () => {
     await commitProject(svc, "p1");
     close();
     expect(io.runs.map((r) => r.args.join(" "))).toContain("commit -m fix(deps): override undici to ^6.21.2 (GHSA-x)");
+  });
+});
+
+describe("fixing a transitive crate", () => {
+  const files = {
+    "/app/Cargo.toml": '[package]\nname = "app"\n',
+    "/app/Cargo.lock": cargoLock([
+      { name: "app", version: "0.1.0", local: true },
+      { name: "undici", version: "5.0.0" },
+      { name: "undici", version: "6.0.0" },
+    ]),
+  };
+
+  it("moves only the locked versions the fix is compatible with, and leaves a message for Commit", async () => {
+    const { io, svc, close } = await project(files);
+    await fixWithOverride(svc, "p1", finding);
+    const pending = await hasUncommittedUpdate(svc, "p1");
+    close();
+    expect(io.runs.filter((r) => r.program === "cargo").map((r) => r.args.join(" "))).toEqual([
+      "update undici@6.0.0 --precise 6.21.2",
+    ]);
+    expect(io.files.get("/app/Cargo.toml")).toBe(files["/app/Cargo.toml"]);
+    expect(pending).toBe(true);
+  });
+
+  it("says why when no compatible release has the fix, or cargo refuses", async () => {
+    const { svc, close } = await project(files, (program) =>
+      program === "cargo" ? { code: 101, stdout: "", stderr: "failed to select a version" } : ok(),
+    );
+    await expect(fixWithOverride(svc, "p1", { ...finding, fixedIn: "7.0.0" })).rejects.toThrow(
+      "No compatible release of undici has the fix",
+    );
+    await expect(fixWithOverride(svc, "p1", finding)).rejects.toThrow("failed to select a version");
+    close();
   });
 });

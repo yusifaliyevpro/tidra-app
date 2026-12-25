@@ -121,7 +121,7 @@ export function AddProjectsDialog({ open: isOpen, onClose }: { open: boolean; on
 
         {scan.error ? <ErrorNote>{scan.error.message}</ErrorNote> : null}
         {add.error ? <ErrorNote>{add.error.message}</ErrorNote> : null}
-        {found?.length === 0 ? <ErrorNote>No package.json found here.</ErrorNote> : null}
+        {found?.length === 0 ? <ErrorNote>No package.json or Cargo.toml found here.</ErrorNote> : null}
 
         {found && found.length > 0 ? (
           <div className="flex max-h-72 flex-col overflow-y-auto rounded-md border border-line">

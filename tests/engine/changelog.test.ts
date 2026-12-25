@@ -9,6 +9,7 @@ import {
   tagPackage,
   versionFromTag,
   type Release,
+  crateTag,
 } from "@/engine/changelog";
 import type { Packument } from "@/engine/registry";
 
@@ -296,4 +297,17 @@ describe("sectionsBetween edge cases", () => {
       ["2.0.0", true],
     ]);
   });
+});
+
+describe("crateTag", () => {
+  it.each([
+    ["tokio-1.55.0", "tokio@1.55.0"],
+    ["tokio-util-0.7.1", "tokio-util@0.7.1"],
+    ["clap_complete-v4.5.1", "clap_complete@4.5.1"],
+    ["aes/v0.8.4", "aes@0.8.4"],
+    ["v1.0.157", "v1.0.157"],
+    ["1.0.157", "1.0.157"],
+    ["release-1.2.3", "release-1.2.3"],
+    ["nightly", "nightly"],
+  ])("reads %s as %s", (tag, expected) => expect(crateTag(tag)).toBe(expected));
 });

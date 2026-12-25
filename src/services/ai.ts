@@ -1,5 +1,6 @@
 import * as z from "@zod/mini";
 import type { ChangelogEntry } from "@/engine/changelog";
+import { parsePackageId } from "@/engine/ecosystem";
 import {
   AI_PROVIDERS,
   buildUpgradePrompt,
@@ -42,7 +43,7 @@ export async function summarize(
     config,
     apiKey,
     fetch: svc.io.fetch,
-    prompt: buildUpgradePrompt(input.name, input.from, input.to, input.entries),
+    prompt: buildUpgradePrompt(parsePackageId(input.name).name, input.from, input.to, input.entries),
   });
   const result = { text, model: config.model };
   await writeSnapshot(svc, summaryKey(input.name, input.from, input.to), result);

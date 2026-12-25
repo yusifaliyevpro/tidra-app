@@ -12,6 +12,9 @@ export interface FoundProject {
   subdir: string;
 }
 
+const hasAnyManifest = async (io: Io, dir: string) =>
+  (await Promise.all(MANIFESTS.map((file) => io.exists(join(dir, file))))).some(Boolean);
+
 /** Nearest ancestor (or the folder itself) holding `.git`; a file there marks a worktree or submodule. */
 export async function findRepoRoot(io: Io, path: string): Promise<string | undefined> {
   for (let dir = normalize(path); ; dir = dirname(dir)) {
@@ -20,16 +23,24 @@ export async function findRepoRoot(io: Io, path: string): Promise<string | undef
   }
 }
 
+const MANIFESTS = ["package.json", "Cargo.toml"];
+
+/** Tauri keeps its Rust half here, a project of its own that the package.json above doesn't cover. */
+const TAURI_DIR = "src-tauri";
+
 /**
- * Folders with a package.json under `folder`, without descending into one once found:
+ * Folders with a package.json or Cargo.toml under `folder`, without descending into one once found:
  * a workspace root covers its own packages, and nested manifests are usually fixtures.
  */
 export async function findProjects(io: Io, folder: string): Promise<FoundProject[]> {
   const paths: string[] = [];
   let level = [normalize(folder)];
   for (let depth = 0; depth <= MAX_DEPTH && level.length > 0; depth++) {
-    const hasManifest = await Promise.all(level.map((dir) => io.exists(join(dir, "package.json"))));
-    paths.push(...level.filter((_, i) => hasManifest[i]));
+    const hasManifest = await Promise.all(level.map((dir) => hasAnyManifest(io, dir)));
+    const found = level.filter((_, i) => hasManifest[i]);
+    const tauri = found.map((dir) => join(dir, TAURI_DIR));
+    const hasTauri = await Promise.all(tauri.map((dir) => io.exists(join(dir, "Cargo.toml"))));
+    paths.push(...found, ...tauri.filter((_, i) => hasTauri[i]));
     if (depth === MAX_DEPTH) break;
     const children = await Promise.all(
       level

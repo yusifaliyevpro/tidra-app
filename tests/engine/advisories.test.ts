@@ -10,6 +10,7 @@ import {
   wouldFailCi,
   type Finding,
   type OsvVuln,
+  dropRustsecCopies,
 } from "@/engine/advisories";
 
 const vuln: OsvVuln = {
@@ -244,5 +245,42 @@ describe("advisory edge cases", () => {
     expect(batchQueries([{ name: "@scope/a", version: "1.0.0", dev: false }])).toEqual([
       { package: { name: "@scope/a", ecosystem: "npm" }, version: "1.0.0" },
     ]);
+  });
+});
+
+describe("Rust advisories", () => {
+  const crate = { name: "time", version: "0.1.43", dev: false };
+  const rustsec = { id: "RUSTSEC-2020-0071", aliases: ["CVE-2020-26235", "GHSA-wcg3-cvx6-7396"] };
+
+  it("asks OSV about crates.io", () => {
+    expect(batchQueries([crate], "crates")).toEqual([
+      { package: { name: "time", ecosystem: "crates.io" }, version: "0.1.43" },
+    ]);
+  });
+
+  it("keeps GitHub's copy of an advisory RustSec lists too, and RustSec's own otherwise", () => {
+    const both = [
+      toFinding({ id: "GHSA-wcg3-cvx6-7396", aliases: ["CVE-2020-26235"] }, crate, true),
+      toFinding(rustsec, crate, true),
+      toFinding(rustsec, { ...crate, version: "0.2.0" }, true),
+      toFinding({ id: "RUSTSEC-2024-0436" }, { ...crate, name: "paste" }, false),
+    ];
+    expect(dropRustsecCopies(both).map((f) => `${f.id} ${f.name}@${f.version}`)).toEqual([
+      "GHSA-wcg3-cvx6-7396 time@0.1.43",
+      "RUSTSEC-2020-0071 time@0.2.0",
+      "RUSTSEC-2024-0436 paste@0.1.43",
+    ]);
+  });
+
+  it("rates an unmaintained crate low", () => {
+    expect(
+      severityOf({ id: "RUSTSEC-2024-0436", affected: [{ database_specific: { informational: "unmaintained" } }] }),
+    ).toBe("low");
+    expect(severityOf({ id: "x", affected: [{ database_specific: { informational: null } }] })).toBe("moderate");
+  });
+
+  it("finds the fix in RustSec's ranges, which start at -0 prereleases", () => {
+    const affected = [{ ranges: [{ type: "SEMVER", events: [{ introduced: "0.0.0-0" }, { fixed: "0.2.23" }] }] }];
+    expect(fixedVersion({ id: "x", affected }, "time", "0.1.43")).toBe("0.2.23");
   });
 });

@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowUpCircle, Bug, FolderGit2, Package, Pause, Play, Refres
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import semver from "semver";
 import type { ProjectWithPath } from "@/core/store";
+import { ecosystemOf, packageId, parsePackageId } from "@/engine/ecosystem";
 import { projectLink } from "@/modules/links";
 import { issueDraft } from "@/services/issue-draft";
 import { refreshProject, type ProjectReport } from "@/services/projects";
@@ -50,22 +51,28 @@ interface Use {
   latest?: string;
 }
 
-/** Every direct dependency across projects, with where it is used and whether it is behind. */
+/** Every direct dependency across projects by `packageId`, with where it is used and whether it is behind. */
 function packageIndex(rows: { project: ProjectWithPath; report?: ProjectReport }[]) {
   const index = new Map<string, Use[]>();
   for (const { project, report } of rows) {
+    if (!report) continue;
+    const ecosystem = ecosystemOf(report.pm);
     const seen = new Set<string>();
-    for (const dep of report?.dependencies ?? []) {
+    for (const dep of report.dependencies) {
       if (seen.has(dep.name)) continue;
       seen.add(dep.name);
-      const outdated = report?.outdated.find((e) => e.name === dep.name);
-      const list = index.get(dep.name) ?? [];
+      const id = packageId(ecosystem, dep.name);
+      const outdated = report.outdated.find((e) => e.name === dep.name);
+      const list = index.get(id) ?? [];
       list.push({ project, spec: dep.spec, installed: outdated?.current, latest: outdated?.latest });
-      index.set(dep.name, list);
+      index.set(id, list);
     }
   }
   return index;
 }
+
+/** Where `query` starts in the package's name, -1 when it isn't there. */
+const matchAt = (id: string, query: string) => parsePackageId(id).name.toLowerCase().indexOf(query);
 
 export function Palette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -106,8 +113,8 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   const query = search.trim().toLowerCase();
   const matching = query
     ? [...packages.keys()]
-        .filter((name) => name.toLowerCase().includes(query))
-        .toSorted((a, b) => Number(!a.toLowerCase().startsWith(query)) - Number(!b.toLowerCase().startsWith(query)))
+        .filter((id) => matchAt(id, query) >= 0)
+        .toSorted((a, b) => Number(matchAt(a, query) > 0) - Number(matchAt(b, query) > 0))
         .slice(0, 40)
     : [];
   const paused = svc.scheduler.isPaused();
@@ -133,7 +140,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
             className="flex items-center gap-1.5 rounded-md bg-selected px-2 py-0.5 text-sm text-fg"
           >
             <ArrowLeft className="size-3.5" />
-            {pkg}
+            {parsePackageId(pkg).name}
           </button>
         ) : null}
         <Command.Input
@@ -149,7 +156,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
         <Command.Empty className="px-3 py-6 text-center text-sm text-muted">No matches</Command.Empty>
         {pkg ? (
           <PackageUses
-            name={pkg}
+            name={parsePackageId(pkg).name}
             uses={packages.get(pkg) ?? []}
             onOpen={(id) => run(() => void navigate(projectLink(id)))}
             onAlign={(version) => run(() => void alignAll(svc, pkg, version))}
@@ -171,17 +178,18 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
             </Command.Group>
             {matching.length > 0 ? (
               <Command.Group heading="Packages" className={GROUP}>
-                {matching.map((name) => {
-                  const uses = packages.get(name) ?? [];
+                {matching.map((id) => {
+                  const { ecosystem, name } = parsePackageId(id);
+                  const uses = packages.get(id) ?? [];
                   const behind = uses.filter((u) => u.latest).length;
                   return (
                     <Item
-                      key={name}
-                      value={`package ${name}`}
+                      key={id}
+                      value={`package ${id}`}
                       icon={<Package />}
-                      hint={`${uses.length} ${uses.length === 1 ? "project" : "projects"}${behind ? ` · ${behind} behind` : ""}`}
+                      hint={`${ecosystem === "crates" ? "Crate · " : ""}${uses.length} ${uses.length === 1 ? "project" : "projects"}${behind ? ` · ${behind} behind` : ""}`}
                       onSelect={() => {
-                        setPkg(name);
+                        setPkg(id);
                         setSearch("");
                       }}
                     >
@@ -286,12 +294,15 @@ function PackageUses({
 }
 
 /** Updates the package in every project that is behind, two projects at a time, each running its own checks. */
-async function alignAll(svc: ReturnType<typeof useServices>, name: string, version: string) {
+async function alignAll(svc: ReturnType<typeof useServices>, id: string, version: string) {
+  const { ecosystem, name } = parsePackageId(id);
   try {
     const projects = await svc.store.listProjects();
     const reports = await Promise.all(projects.map((project) => refreshProject(svc, project.id)));
     const plans = projects.flatMap((project, i) => {
-      const entry = reports[i]?.outdated.find((e) => e.name === name);
+      const report = reports[i];
+      if (!report || ecosystemOf(report.pm) !== ecosystem) return [];
+      const entry = report.outdated.find((e) => e.name === name);
       if (!entry || (entry.current && semver.valid(entry.current) && semver.gte(entry.current, version))) return [];
       return [{ projectId: project.id, name: project.name, picks: [{ entry, version }] }];
     });

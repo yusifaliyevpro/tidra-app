@@ -12,6 +12,7 @@ import { Spinner } from "@/ui/spinner";
 import { TimeAgo } from "@/ui/time";
 
 interface Upgrade {
+  /** A `packageId`. */
   name: string;
   from: string | undefined;
   to: string;

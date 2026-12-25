@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { useServices } from "@/app/services";
 import { useListKeys } from "@/app/shortcuts";
 import { shortSpan } from "@/engine/age";
+import { ecosystemOf, packageId, type Ecosystem } from "@/engine/ecosystem";
 import type { OutdatedEntry } from "@/engine/outdated";
 import type { Bump } from "@/engine/versions";
 import { ChangelogPanel } from "@/modules/changelog-panel";
@@ -34,14 +35,18 @@ const BUMP_COLOR: Record<Bump, string> = {
   none: "text-muted",
 };
 
-const HELD_BACK = "A newer version is younger than this project's minimumReleaseAge";
+/** What each package manager calls the setting that holds young releases back. */
+const AGE_SETTING: Record<Ecosystem, string> = { npm: "minimumReleaseAge", crates: "min-publish-age" };
+
+const heldBackNote = (ecosystem: Ecosystem) =>
+  `A newer version is younger than this project's ${AGE_SETTING[ecosystem]}`;
 
 /** Why a waiting update can't be picked yet, and for how long. */
-function waitingNote(entry: OutdatedEntry, now = Date.now()) {
+function waitingNote(entry: OutdatedEntry, ecosystem: Ecosystem, now = Date.now()) {
   const left = entry.readyAt ? Date.parse(entry.readyAt) - now : 0;
   return left > 0
-    ? `Younger than this project's minimumReleaseAge. It can be updated in ${shortSpan(left)}.`
-    : "Younger than this project's minimumReleaseAge. Check again to update it.";
+    ? `Younger than this project's ${AGE_SETTING[ecosystem]}. It can be updated in ${shortSpan(left)}.`
+    : `Younger than this project's ${AGE_SETTING[ecosystem]}. Check again to update it.`;
 }
 
 const keyOf = (entry: OutdatedEntry) => `${entry.name}\u0000${entry.range}\u0000${entry.catalog ?? ""}`;
@@ -74,6 +79,7 @@ export function Dependencies({
 }) {
   const entries = ORDER.flatMap((bump) => report.outdated.filter((e) => e.bump === bump));
   const waiting = report.waiting ?? [];
+  const ecosystem = ecosystemOf(report.pm);
   const keys = entries.map(keyOf);
   const waitingKeys = new Set(waiting.map(keyOf));
   const [selected, setSelected] = useState<string | undefined>(keys[0] ?? [...waitingKeys][0]);
@@ -124,6 +130,7 @@ export function Dependencies({
                           key={key}
                           rowKey={key}
                           entry={entry}
+                          ecosystem={ecosystem}
                           target={targets[key] ?? entry.latest}
                           picked={picked.has(key)}
                           current={currentKey === key}
@@ -135,13 +142,14 @@ export function Dependencies({
                   </div>
                 );
               })}
-              <WaitingGroup entries={waiting} currentKey={currentKey} onSelect={setSelected} />
+              <WaitingGroup entries={waiting} ecosystem={ecosystem} currentKey={currentKey} onSelect={setSelected} />
             </div>
           }
           detail={
             current && currentKey ? (
               <DependencyDetail
                 entry={current}
+                ecosystem={ecosystem}
                 waiting={waitingKeys.has(currentKey)}
                 target={targets[currentKey] ?? current.latest}
                 onTarget={(version) => setTargets({ ...targets, [currentKey]: version })}
@@ -234,10 +242,12 @@ function UpdateFooter({
 /** Updates still too young to install: readable, never pickable. */
 function WaitingGroup({
   entries,
+  ecosystem,
   currentKey,
   onSelect,
 }: {
   entries: OutdatedEntry[];
+  ecosystem: Ecosystem;
   currentKey: string | undefined;
   onSelect: (key: string) => void;
 }) {
@@ -245,7 +255,7 @@ function WaitingGroup({
   return (
     <div>
       <div className="sticky top-0 z-10 flex h-8 items-center gap-2.5 border-b border-line bg-canvas px-4 text-sm">
-        <span className="font-medium text-muted">Waiting for minimumReleaseAge</span>
+        <span className="font-medium text-muted">Waiting for {AGE_SETTING[ecosystem]}</span>
         <span className="ml-auto text-faint tabular">{entries.length}</span>
       </div>
       {entries.map((entry) => {
@@ -255,6 +265,7 @@ function WaitingGroup({
             key={key}
             rowKey={key}
             entry={entry}
+            ecosystem={ecosystem}
             target={entry.latest}
             picked={false}
             waiting
@@ -293,6 +304,7 @@ function GroupHeader({
 function DependencyRow({
   rowKey,
   entry,
+  ecosystem,
   target,
   picked,
   waiting = false,
@@ -302,6 +314,7 @@ function DependencyRow({
 }: {
   rowKey: string;
   entry: OutdatedEntry;
+  ecosystem: Ecosystem;
   target: string;
   picked: boolean;
   waiting?: boolean;
@@ -310,6 +323,7 @@ function DependencyRow({
   onSelect: (key: string) => void;
 }) {
   const id = useId();
+  const note = waiting ? waitingNote(entry, ecosystem) : undefined;
   return (
     <div
       data-row-id={rowKey}
@@ -317,7 +331,7 @@ function DependencyRow({
     >
       <label
         htmlFor={id}
-        title={waiting ? waitingNote(entry) : undefined}
+        title={note}
         className={`flex h-full shrink-0 items-center pr-2.5 pl-4 ${waiting ? "opacity-45" : ""}`}
       >
         <Checkbox
@@ -332,7 +346,7 @@ function DependencyRow({
       <button
         type="button"
         aria-current={current || undefined}
-        title={waiting ? waitingNote(entry) : undefined}
+        title={note}
         onClick={() => onSelect(rowKey)}
         className={`flex h-full min-w-0 flex-1 items-center gap-2.5 pr-4 text-left ${waiting ? "opacity-45" : ""}`}
       >
@@ -341,8 +355,8 @@ function DependencyRow({
           <AlertTriangle className="size-3.5 text-warn" aria-label="Installed version is deprecated" />
         ) : null}
         {entry.heldBackByAge || waiting ? (
-          <span title={waiting ? waitingNote(entry) : HELD_BACK} className="flex">
-            <Clock className="size-3.5 text-faint" aria-label={waiting ? waitingNote(entry) : HELD_BACK} />
+          <span title={note ?? heldBackNote(ecosystem)} className="flex">
+            <Clock className="size-3.5 text-faint" aria-label={note ?? heldBackNote(ecosystem)} />
           </span>
         ) : null}
         <Mono className="text-muted">{entry.current ?? entry.range}</Mono>
@@ -356,11 +370,13 @@ function DependencyRow({
 
 function DependencyDetail({
   entry,
+  ecosystem,
   waiting,
   target,
   onTarget,
 }: {
   entry: OutdatedEntry;
+  ecosystem: Ecosystem;
   waiting: boolean;
   target: string;
   onTarget: (version: string) => void;
@@ -374,7 +390,7 @@ function DependencyDetail({
         <div className="flex items-center gap-2">
           <h2 className="text-lg font-medium">{entry.name}</h2>
           <BumpBadge bump={entry.bump} />
-          {entry.catalog ? <Badge>catalog: {entry.catalog}</Badge> : null}
+          {entry.catalog ? <Badge>{ecosystem === "crates" ? entry.catalog : `catalog: ${entry.catalog}`}</Badge> : null}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
           <span>
@@ -403,11 +419,11 @@ function DependencyDetail({
           </div>
         ) : null}
         {entry.deprecated ? <ErrorNote>Installed version is deprecated: {entry.deprecated}</ErrorNote> : null}
-        {entry.heldBackByAge ? <p className="text-sm text-muted">{HELD_BACK}.</p> : null}
-        {waiting ? <p className="text-sm text-muted">{waitingNote(entry)}</p> : null}
+        {entry.heldBackByAge ? <p className="text-sm text-muted">{heldBackNote(ecosystem)}.</p> : null}
+        {waiting ? <p className="text-sm text-muted">{waitingNote(entry, ecosystem)}</p> : null}
         {entry.enginesNode ? <p className="text-sm text-muted">Requires Node {entry.enginesNode}</p> : null}
       </div>
-      <ChangelogPanel name={entry.name} from={entry.current} to={target} />
+      <ChangelogPanel name={packageId(ecosystem, entry.name)} from={entry.current} to={target} />
     </div>
   );
 }

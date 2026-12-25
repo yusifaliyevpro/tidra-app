@@ -82,6 +82,16 @@ export function tagPackage(tag: string): string | undefined {
   return at > 0 && semver.valid(semver.clean(tag.slice(at + 1)) ?? "") ? tag.slice(0, at) : undefined;
 }
 
+/**
+ * Rust repos tag `tokio-1.55.0`, `clap_complete-v4.5.1` or `aes/v0.8.4`: as `crate@version`, the rest of this file can
+ * tell a repo's crates apart. Plain `v1.2.3` tags stay as they are.
+ */
+export function crateTag(tag: string): string {
+  const match = /^([a-z][\w-]*?)[-_/@]v?(\d+\.\d+\.\d+\S*)$/i.exec(tag);
+  if (!match?.[1] || /^(v|version|release|rel)$/i.test(match[1])) return tag;
+  return `${match[1]}@${match[2]}`;
+}
+
 /** Same rule as the update list: a new major, or a minor under 1.0, is breaking. */
 const breakingBump = (from: string | undefined, version: string) =>
   from !== undefined && classifyBump(from, version) === "major";

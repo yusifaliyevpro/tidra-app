@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useReports, useTimeline } from "@/app/queries";
 import { useServices } from "@/app/services";
 import { useListKeys } from "@/app/shortcuts";
+import { ecosystemOf, packageId, parsePackageId } from "@/engine/ecosystem";
 import { githubSlug } from "@/engine/git";
 import { JobRefresh } from "@/modules/common";
 import { readWatchedPackages, setPackageWatched, type TimelineItem } from "@/services/changelogs";
@@ -200,8 +201,11 @@ function WatchDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
   const isPackage = query.startsWith("@") || (!query.includes("/") && query.length > 0);
   const slug = isPackage ? undefined : githubSlug(query.includes("://") ? query : `https://github.com/${query}`);
   const watchedPackages = new Set(watched?.packages ?? []);
-  const dependencies = [...new Set((rows ?? []).flatMap(({ report }) => report?.dependencies.map((d) => d.name) ?? []))]
-    .filter((name) => !watchedPackages.has(name) && (!query || name.includes(query)))
+  const used = (rows ?? []).flatMap(
+    ({ report }) => report?.dependencies.map((d) => packageId(ecosystemOf(report.pm), d.name)) ?? [],
+  );
+  const dependencies = [...new Set(used)]
+    .filter((id) => !watchedPackages.has(id) && (!query || id.includes(query)))
     .toSorted()
     .slice(0, 8);
 
@@ -270,9 +274,17 @@ function WatchDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
           {!watched?.repos.length && !watched?.packages.length ? (
             <p className="p-3 text-sm text-muted">Nothing watched yet</p>
           ) : null}
-          {(watched?.packages ?? []).map((name) => (
-            <WatchedRow key={name} label={name} kind="package" onRemove={() => removePackage.mutate(name)} />
-          ))}
+          {(watched?.packages ?? []).map((id) => {
+            const { ecosystem, name } = parsePackageId(id);
+            return (
+              <WatchedRow
+                key={id}
+                label={name}
+                kind={ecosystem === "crates" ? "crate" : "package"}
+                onRemove={() => removePackage.mutate(id)}
+              />
+            );
+          })}
           {(watched?.repos ?? []).map((repo) => (
             <WatchedRow
               key={repo.id}

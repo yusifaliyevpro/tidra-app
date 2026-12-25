@@ -90,3 +90,27 @@ describe("findRepoRoot and repoLabel edge cases", () => {
     expect(repoLabel(null)).toBeUndefined();
   });
 });
+
+describe("findProjects with Rust projects", () => {
+  it("finds a Cargo.toml like a package.json, workspace members included in their root", async () => {
+    const io = memoryIo({
+      "/code/ripen/Cargo.toml": "",
+      "/code/ripen/docs/package.json": "{}",
+      "/code/ripen/target/package/x/Cargo.toml": "",
+      "/code/ink/Cargo.toml": "",
+      "/code/ink/crates/a/Cargo.toml": "",
+      "/code/web/package.json": "{}",
+    });
+    expect((await findProjects(io, "/code")).map((p) => p.path)).toEqual(["/code/ink", "/code/ripen", "/code/web"]);
+  });
+
+  it("lists a Tauri app's Rust half beside it", async () => {
+    const io = memoryIo({
+      "/code/app/.git/HEAD": "",
+      "/code/app/package.json": "{}",
+      "/code/app/src-tauri/Cargo.toml": "",
+      "/code/app/packages/x/Cargo.toml": "",
+    });
+    expect((await findProjects(io, "/code/app")).map((p) => p.subdir)).toEqual(["", "src-tauri"]);
+  });
+});
