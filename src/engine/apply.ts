@@ -1,12 +1,13 @@
 import { bumpSubject } from "./bump-subject";
+import type { CratePick } from "./cargo";
 import { createGit, GitError } from "./git";
 import type { Io, OutputStream } from "./io";
 import { editCatalogs, editManifest, type CatalogEdit, type ManifestEdit } from "./manifest";
 import type { OutdatedEntry } from "./outdated";
 import { join, relative } from "./path";
-import { addCommand, display, installCommand, type AddField, type Check, type Command } from "./pm";
+import { addCommand, display, installCommand, pinCrateCommand, type AddField, type Check, type Command } from "./pm";
 import { formatSpec, rangeStyle } from "./spec";
-import type { Workspace } from "./workspace";
+import { loadWorkspace, type Workspace } from "./workspace";
 
 export interface Selection {
   entry: OutdatedEntry;
@@ -109,6 +110,40 @@ export function planAddCommands(workspace: Workspace, selections: Selection[]): 
   }));
 }
 
+const cratePicks = (selections: Selection[]): CratePick[] =>
+  selections.map(({ entry, version }) => ({ name: entry.name, range: entry.range, catalog: entry.catalog, version }));
+
+/** Tidra edits Cargo.toml itself: `cargo add` can't reach `[workspace.dependencies]` and rewrites loose requirements. */
+async function planChanges(workspace: Workspace, selections: Selection[]): Promise<FileChange[]> {
+  if (!workspace.cargo) return planFileChanges(workspace, selections);
+  const { planCargoEdits } = await import("./cargo");
+  return planCargoEdits(workspace, cratePicks(selections));
+}
+
+/** Moves Cargo.lock to exactly the picked versions; cargo alone would take the newest each requirement allows. */
+async function lockCrates(
+  io: Io,
+  workspace: Workspace,
+  selections: Selection[],
+  manifestsChanged: boolean,
+  exec: (command: Command) => Promise<void>,
+) {
+  if (manifestsChanged || !workspace.pm.lockfile) await exec(installCommand(workspace.pm));
+  const { cargoRange, declarationsOf, formatCargoReq } = await import("./cargo");
+  for (const pick of cratePicks(selections)) {
+    // Read again every time: pinning one crate can move another.
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop
+    const fresh = await loadWorkspace(io, workspace.root);
+    const locked = declarationsOf(workspace, pick).map(({ importer, req }) =>
+      fresh.lockfile.installed(importer, pick.name, cargoRange(formatCargoReq(req, pick.version))),
+    );
+    for (const installed of new Set(locked)) {
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- both rewrite Cargo.lock
+      if (installed && installed !== pick.version) await exec(pinCrateCommand(pick.name, pick.version, installed));
+    }
+  }
+}
+
 /** Runs a command from the project root against `importer`'s folder, with the package manager's own flag. */
 function inImporter(command: Command, importer: string): Command {
   if (importer === ".") return command;
@@ -118,7 +153,8 @@ function inImporter(command: Command, importer: string): Command {
 }
 
 /** The update as commands to paste into a terminal at the project root, to run it somewhere else. */
-export function updateScript(workspace: Workspace, selections: Selection[]): string {
+export async function updateScript(workspace: Workspace, selections: Selection[]): Promise<string> {
+  if (workspace.cargo) return cargoUpdateScript(workspace, selections);
   const catalog = selections.filter((s) => s.entry.catalog);
   const adds = planAddCommands(workspace, selections).map(({ importer, command }) =>
     display(inImporter(command, importer)),
@@ -128,6 +164,24 @@ export function updateScript(workspace: Workspace, selections: Selection[]): str
     ...adds,
     // An add installs anyway; catalog edits alone need their own install.
     ...(catalog.length > 0 && adds.length === 0 ? [display(installCommand(workspace.pm))] : []),
+  ].join("\n");
+}
+
+async function cargoUpdateScript(workspace: Workspace, selections: Selection[]): Promise<string> {
+  const { declarationsOf, formatCargoReq } = await import("./cargo");
+  const edits = cratePicks(selections).flatMap((pick) =>
+    declarationsOf(workspace, pick).flatMap(({ req, manifestPath }) => {
+      const next = formatCargoReq(req, pick.version);
+      return next === req ? [] : [`# Set ${pick.name} to "${next}" in ${relative(workspace.root, manifestPath)}`];
+    }),
+  );
+  return [
+    ...new Set(edits),
+    ...(edits.length > 0 ? [display(installCommand(workspace.pm))] : []),
+    // A changed requirement has already moved the crate off the version it was locked at.
+    ...selections.map(({ entry, version }) =>
+      display(pinCrateCommand(entry.name, version, edits.length > 0 ? undefined : entry.current)),
+    ),
   ].join("\n");
 }
 
@@ -171,9 +225,12 @@ export interface UpdateResult {
 
 /** Files an install may rewrite; their uncommitted edits are saved before the update so revert can keep them. */
 const PACKAGE_FILES = new Set(["package.json", "pnpm-workspace.yaml", ".npmrc", ".yarnrc.yml"]);
-const isPackageFile = (path: string) => {
+const CARGO_LOCK = "Cargo.lock";
+const lockfileNames = (workspace: Workspace) => (workspace.cargo ? [CARGO_LOCK] : LOCKFILE_NAMES);
+const isPackageFile = (workspace: Workspace, path: string) => {
   const name = path.slice(path.lastIndexOf("/") + 1);
-  return PACKAGE_FILES.has(name) || LOCKFILE_NAMES.includes(name);
+  if (lockfileNames(workspace).includes(name)) return true;
+  return workspace.cargo ? name === "Cargo.toml" : PACKAGE_FILES.has(name);
 };
 
 const LOCKFILE_NAMES = [
@@ -192,7 +249,7 @@ export async function runUpdate(
   options: UpdateOptions,
 ): Promise<UpdateResult> {
   const git = createGit(io, workspace.root);
-  const changes = planFileChanges(workspace, selections);
+  const changes = await planChanges(workspace, selections);
   const result: UpdateResult = { ok: false, changes, touched: [], message: commitMessage(selections) };
   let step: UpdateStep = "preflight";
 
@@ -216,31 +273,37 @@ export async function runUpdate(
   };
   const skip = (next: UpdateStep) => options.onStep?.(next, "skipped");
   const done = () => options.onStep?.(step, "done");
-  const catalogChanges = changes.filter((c) => c.path === workspace.workspaceYaml?.path);
-  const adds = planAddCommands(workspace, selections);
+  // Rust manifests and catalogs are Tidra's to write; everything else goes through the package manager's `add`.
+  const written = workspace.cargo ? changes : changes.filter((c) => c.path === workspace.workspaceYaml?.path);
+  const adds = workspace.cargo ? [] : planAddCommands(workspace, selections);
 
   try {
     begin("preflight");
-    if (changes.length === 0) throw new Error("Nothing to update: the selected versions are already written.");
+    // A Rust update inside its requirement only moves Cargo.lock.
+    if (changes.length === 0 && !(workspace.cargo && selections.length > 0))
+      throw new Error("Nothing to update: the selected versions are already written.");
     const status = await git.status();
     result.previousBranch = status.branch;
     // Other uncommitted work is fine; it stays out of what revert undoes.
     const dirtyBefore = new Set(status.changed > 0 ? await git.changedPaths().catch((): string[] => []) : []);
-    const packageFiles = [...dirtyBefore].filter(isPackageFile);
+    const packageFiles = [...dirtyBefore].filter((path) => isPackageFile(workspace, path));
+    // Libraries often leave Cargo.lock out of git, which then can't put it back.
+    if (workspace.cargo && (await git.raw(["check-ignore", "--quiet", CARGO_LOCK])).code === 0)
+      packageFiles.push(CARGO_LOCK);
     const texts = await Promise.all(packageFiles.map((path) => io.readText(join(workspace.root, path))));
     const restore = packageFiles.flatMap((path, i) => {
       const text = texts[i];
       return typeof text === "string" ? [{ path, text }] : [];
     });
     if (restore.length > 0) result.restore = restore;
-    const other = [...dirtyBefore].filter((path) => !isPackageFile(path));
+    const other = [...dirtyBefore].filter((path) => !isPackageFile(workspace, path));
     if (other.length > 0) result.otherWork = other;
     done();
 
     result.touched = changes.map((c) => relative(workspace.root, c.path));
-    if (catalogChanges.length > 0) {
+    if (written.length > 0) {
       begin("write");
-      await Promise.all(catalogChanges.map((change) => io.writeText(change.path, change.after)));
+      await Promise.all(written.map((change) => io.writeText(change.path, change.after)));
       done();
     } else skip("write");
 
@@ -251,11 +314,12 @@ export async function runUpdate(
         // react-doctor-disable-next-line react-doctor/async-await-in-loop
         await exec(add.command, join(workspace.root, add.importer));
       }
-      if (catalogChanges.length > 0) await exec(installCommand(workspace.pm));
+      if (workspace.cargo) await lockCrates(io, workspace, selections, changes.length > 0, exec);
+      else if (written.length > 0) await exec(installCommand(workspace.pm));
     } finally {
       // Also when an install fails: an earlier one may already have rewritten the lockfile, and Revert must restore it.
       const lockfiles = [...new Set([".", ...adds.map((a) => a.importer)])].flatMap((dir) =>
-        LOCKFILE_NAMES.map((name) => (dir === "." ? name : `${dir}/${name}`)),
+        lockfileNames(workspace).map((name) => (dir === "." ? name : `${dir}/${name}`)),
       );
       const planned = new Set(result.touched);
       const present = await Promise.all(lockfiles.map((path) => io.exists(join(workspace.root, path))));

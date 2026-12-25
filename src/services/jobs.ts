@@ -2,6 +2,7 @@ import * as z from "@zod/mini";
 import { like } from "drizzle-orm";
 import { notifications } from "@/core/db/schema";
 import type { Job } from "@/core/scheduler";
+import { ecosystemOf, packageId } from "@/engine/ecosystem";
 import { runFailed } from "@/integrations/github";
 import { scanAllActions } from "./actions";
 import { buildTimeline } from "./changelogs";
@@ -85,7 +86,12 @@ async function clearAdvisoryBacklog(svc: Services) {
 async function refreshTimeline(svc: Services) {
   const usage = new Map<string, string[]>();
   for (const { project, report } of await readAllReports(svc)) {
-    for (const dep of report?.dependencies ?? []) usage.set(dep.name, [...(usage.get(dep.name) ?? []), project.name]);
+    if (!report) continue;
+    const ecosystem = ecosystemOf(report.pm);
+    for (const dep of report.dependencies) {
+      const id = packageId(ecosystem, dep.name);
+      usage.set(id, [...(usage.get(id) ?? []), project.name]);
+    }
   }
   const timeline = await buildTimeline(svc, usage);
   await writeSnapshot(svc, "watched-releases", timeline);

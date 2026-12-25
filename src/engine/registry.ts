@@ -14,6 +14,8 @@ const VersionMeta = z.looseObject({
   engines: z.optional(z.unknown()),
   peerDependencies: z.optional(z.record(z.string(), z.string())),
   repository: z.optional(Repository),
+  /** crates.io only: withdrawn, so never offered. */
+  yanked: z.optional(z.boolean()),
 });
 
 const PackumentSchema = z.compile(
@@ -175,7 +177,12 @@ export function createRegistryClient(options: {
  * Concurrent callers share one request, and the answer for a short while after: one pass over many projects asks
  * once per package. Kept forever, a long-running app would never see new releases.
  */
-function shared<T>(map: Map<string, Promise<T>>, key: string, reuseMs: number, task: () => Promise<T>): Promise<T> {
+export function shared<T>(
+  map: Map<string, Promise<T>>,
+  key: string,
+  reuseMs: number,
+  task: () => Promise<T>,
+): Promise<T> {
   const existing = map.get(key);
   if (existing) return existing;
   // A failure is forgotten at once, so the next check asks again instead of repeating it.
@@ -193,7 +200,7 @@ function shared<T>(map: Map<string, Promise<T>>, key: string, reuseMs: number, t
   return promise;
 }
 
-function parsePackument(name: string, body: string): Packument {
+export function parsePackument(name: string, body: string): Packument {
   const data: unknown = JSON.parse(body);
   if (!z.validate(PackumentSchema, data)) throw new RegistryError(`${name}: unexpected registry response`);
   return data;

@@ -7,6 +7,7 @@ import { bundledMigrations, migrate } from "@/core/db/migrate";
 import { createScheduler, type JobState, type Scheduler } from "@/core/scheduler";
 import { keychain, memorySecrets, type SecretKey, type SecretStore } from "@/core/secrets";
 import { createStore, type Store } from "@/core/store";
+import { createCratesClient } from "@/engine/crates";
 import type { Io } from "@/engine/io";
 import type { NpmConfig } from "@/engine/npmrc";
 import { createRegistryClient, type RegistryClient } from "@/engine/registry";
@@ -25,6 +26,8 @@ export interface Services {
   scheduler: Scheduler;
   queryClient: QueryClient;
   registry(npm: NpmConfig): RegistryClient;
+  /** crates.io, for Rust projects. */
+  crates: RegistryClient;
   github(): Promise<GitHub>;
   /** Writes a secret to the keychain and marks it for the next sync. */
   setSecret(key: SecretKey, value: string | undefined): Promise<void>;
@@ -123,6 +126,7 @@ export async function createServices(options: { io: Io; driver: SqlDriver; previ
       }
       return client;
     },
+    crates: createCratesClient({ io, cache: store.httpCache }),
     async github() {
       const token = await currentGitHubToken();
       return createGitHub({ fetch: io.fetch, token, renewToken: renewGitHubToken, cache: store.httpCache });

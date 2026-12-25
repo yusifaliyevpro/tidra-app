@@ -150,6 +150,7 @@ function ProjectAdvisories({ row }: { row: ProjectFindings }) {
   const [dismissing, setDismissing] = useState<Finding[]>();
   const groups = groupFindings(row.findings);
   const projectId = row.project.id;
+  const crates = row.report?.ecosystem === "crates";
 
   const fix = useMutation({
     mutationFn: async (group: FindingGroup) => {
@@ -163,7 +164,7 @@ function ProjectAdvisories({ row }: { row: ProjectFindings }) {
     onSuccess: async (runId) => {
       if (runId) setRun(runId);
       else
-        toast("Override added and installed.", "info", {
+        toast(crates ? "Cargo.lock updated." : "Override added and installed.", "info", {
           label: "Open project",
           run: () => void navigate(projectLink(projectId)),
         });
@@ -193,6 +194,7 @@ function ProjectAdvisories({ row }: { row: ProjectFindings }) {
         <GroupRow
           key={group.key}
           group={group}
+          crates={crates}
           fixing={fix.isPending && fix.variables?.key === group.key}
           fixDisabled={fix.isPending}
           onFix={() => fix.mutate(group)}
@@ -207,12 +209,15 @@ function ProjectAdvisories({ row }: { row: ProjectFindings }) {
 
 function GroupRow({
   group,
+  crates,
   fixing,
   fixDisabled,
   onFix,
   onDismiss,
 }: {
   group: FindingGroup;
+  /** Cargo moves a transitive crate with an update; npm needs an override. */
+  crates: boolean;
   fixing: boolean;
   fixDisabled: boolean;
   onFix: () => void;
@@ -245,7 +250,7 @@ function GroupRow({
         </button>
         {group.fixedIn ? (
           <Button size="sm" loading={fixing} disabled={fixDisabled} onClick={onFix}>
-            {group.direct ? `Update to ${group.fixedIn}` : `Override to ${group.fixedIn}`}
+            {group.direct || crates ? `Update to ${group.fixedIn}` : `Override to ${group.fixedIn}`}
           </Button>
         ) : (
           <span className="text-xs text-faint">No fix yet</span>

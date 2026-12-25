@@ -5,6 +5,7 @@ import { projectPaths } from "@/core/db/schema";
 import { OSV_BATCH_URL } from "@/engine/advisories";
 import { dismissedAdvisories } from "@/services/home";
 import { dismissAdvisories, readSecurity, restoreAdvisories, scanAllProjects, scanProject } from "@/services/security";
+import { cargoLock } from "../support/cargo";
 import { jsonResponse, memoryIo } from "../support/memory-io";
 import { testServices } from "../support/services";
 
@@ -206,5 +207,40 @@ describe("dismissing advisories", () => {
     await dismissAdvisories(svc, ["GHSA-1"], "again");
     expect([...(await dismissedAdvisories(svc))].toSorted()).toEqual(["GHSA-1", "GHSA-2"]);
     close();
+  });
+});
+
+describe("scanning a Rust project", () => {
+  it("asks for crates and tells a declared version from a transitive one", async () => {
+    const bodies: string[] = [];
+    const io = memoryIo(
+      {
+        "/r/Cargo.toml": '[package]\nname = "r"\n[dependencies]\nrand = "0.8"\nold = "1"\n',
+        "/r/Cargo.lock": cargoLock([
+          { name: "r", version: "0.1.0", local: true, needs: ["rand 0.8.5", "old"] },
+          { name: "old", version: "1.0.0", needs: ["rand 0.7.3"] },
+          { name: "rand", version: "0.7.3" },
+          { name: "rand", version: "0.8.5" },
+        ]),
+      },
+      {
+        fetch: async (input, init) => {
+          const url = new Request(input, init).url;
+          if (url !== OSV_BATCH_URL) return jsonResponse({ id: "GHSA-rand", affected: [] });
+          bodies.push(typeof init?.body === "string" ? init.body : "");
+          return jsonResponse({ results: [{}, { vulns: [{ id: "GHSA-rand" }] }, { vulns: [{ id: "GHSA-rand" }] }] });
+        },
+      },
+    );
+    const { svc, close } = await testServices(io);
+    await svc.store.addProject({ id: "r", name: "r", remote: null, path: "/r" });
+    const report = await scanProject(svc, "r");
+    close();
+    expect(bodies[0]).toContain('"ecosystem":"crates.io"');
+    expect(report).toMatchObject({ scanned: 3, ecosystem: "crates" });
+    expect(report.findings.map((f) => [f.version, f.direct])).toEqual([
+      ["0.7.3", false],
+      ["0.8.5", true],
+    ]);
   });
 });

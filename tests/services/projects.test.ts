@@ -9,6 +9,7 @@ import {
   refreshProject,
   remotesUnchanged,
 } from "@/services/projects";
+import { cargoLock, indexFetch } from "../support/cargo";
 import { jsonResponse, memoryIo, ok, packument } from "../support/memory-io";
 import { testServices } from "../support/services";
 
@@ -197,9 +198,9 @@ describe("addProject", () => {
     expect(project).toMatchObject({ name: "my-app", remote: null, subdir: "" });
   });
 
-  it("refuses a folder without package.json", async () => {
+  it("refuses a folder without a manifest", async () => {
     const { svc, close } = await testServices(memoryIo({}, { run: gitRemote() }));
-    await expect(addProject(svc, "/empty")).rejects.toThrow("No package.json in this folder.");
+    await expect(addProject(svc, "/empty")).rejects.toThrow("No package.json or Cargo.toml in this folder.");
     close();
   });
 
@@ -235,7 +236,11 @@ describe("refreshProject reports", () => {
     await svc.store.addProject({ id: "p1", name: "web", remote: null, path: "/web" });
     const report = await refreshProject(svc, "p1");
     close();
-    expect(report).toMatchObject({ outdated: [], error: "No readable package.json in /web", git: { branch: "main" } });
+    expect(report).toMatchObject({
+      outdated: [],
+      error: "No readable package.json or Cargo.toml in /web",
+      git: { branch: "main" },
+    });
   });
 
   it("returns nothing for an unknown project", async () => {
@@ -332,5 +337,40 @@ describe("fetchAllCheckouts", () => {
     expect(io.runs.filter((run) => run.args[0] === "fetch")).toHaveLength(1);
     expect(reports.map(({ report }) => report?.git?.behind)).toEqual([2, 2]);
     expect(requests).toBe(0);
+  });
+});
+
+describe("Rust projects", () => {
+  it("adds one under its crate name and reports its outdated crates", async () => {
+    const io = memoryIo(
+      {
+        "/code/ripen/Cargo.toml": '[package]\nname = "ripencli"\n[dependencies]\nureq = "2"\n',
+        "/code/ripen/Cargo.lock": cargoLock([
+          { name: "ripencli", version: "2.1.2", local: true, needs: ["ureq"] },
+          { name: "ureq", version: "2.8.0" },
+        ]),
+      },
+      { run: gitRemote(), fetch: indexFetch({ ureq: [{ vers: "2.8.0" }, { vers: "3.6.0" }] }) },
+    );
+    const { svc, close } = await testServices(io);
+    const id = await addProject(svc, "/code/ripen");
+    const [project, report] = [await svc.store.getProject(id), await refreshProject(svc, id)];
+    close();
+    expect(project?.name).toBe("ripencli");
+    expect(report).toMatchObject({
+      pm: { name: "cargo" },
+      outdated: [{ name: "ureq", current: "2.8.0", latest: "3.6.0", bump: "major" }],
+      checks: ["cargo check --workspace --all-targets", "cargo test --workspace"],
+      dependencies: [{ name: "ureq", spec: "2", importer: ".", field: "dependencies" }],
+    });
+    expect(report?.error).toBeUndefined();
+  });
+
+  it("names a workspace without a root crate after its folder", async () => {
+    const io = memoryIo({ "/code/ink/Cargo.toml": "[workspace]\nmembers = []\n" }, { run: gitRemote() });
+    const { svc, close } = await testServices(io);
+    const project = await svc.store.getProject(await addProject(svc, "/code/ink"));
+    close();
+    expect(project?.name).toBe("ink");
   });
 });

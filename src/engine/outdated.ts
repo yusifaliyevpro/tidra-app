@@ -1,4 +1,5 @@
 import semver from "semver";
+import type { CargoDependency } from "./cargo";
 import type { Packument, RegistryClient } from "./registry";
 import { parseSpec, type DependencySpec } from "./spec";
 import { classifyBump, latestInMajor, prereleaseChannel, sortVersionsDesc, type Bump } from "./versions";
@@ -44,7 +45,7 @@ export interface OutdatedOptions {
 
 export const DEFAULT_MAJOR_PINS = ["@types/node"];
 
-interface Candidate {
+export interface Candidate {
   name: string;
   range: string;
   catalog?: string;
@@ -56,6 +57,7 @@ type RangeSpec = Extract<DependencySpec, { kind: "range" }>;
 
 /** Groups every registry dependency across importers by (name, effective range, catalog). */
 export function collectCandidates(workspace: Workspace): Candidate[] {
+  if (workspace.cargo) return crateCandidates(workspace, workspace.cargo.dependencies);
   const local = new Set(workspace.importers.map((i) => i.manifest.name).filter(Boolean));
   const byKey = new Map<string, Candidate>();
 
@@ -83,6 +85,23 @@ export function collectCandidates(workspace: Workspace): Candidate[] {
     }
   }
   return [...byKey.values()].toSorted((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The same grouping for Rust: one entry per crate and requirement, however many members or targets declare it. */
+function crateCandidates(workspace: Workspace, dependencies: CargoDependency[]): Candidate[] {
+  const groups = Map.groupBy(dependencies, (d) => `${d.name}\u0000${d.range}\u0000${d.catalog ?? ""}`);
+  return [...groups.values()]
+    .flatMap((group): Candidate[] => {
+      const [first] = group;
+      if (!first) return [];
+      // `[target]` tables repeat a crate inside one manifest; that is still one place it is used.
+      const usages = new Map(
+        group.map((d) => [`${d.importer}:${d.field}`, { importer: d.importer, field: d.field, spec: d.req }]),
+      );
+      const current = group.map((d) => workspace.lockfile.installed(d.importer, d.name, d.range)).find(Boolean);
+      return [{ name: first.name, range: first.range, catalog: first.catalog, usages: [...usages.values()], current }];
+    })
+    .toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
 function nodeEngine(engines: unknown): string | undefined {
@@ -131,6 +150,8 @@ function ageExemption(entries: string[], name: string): (version: string) => boo
     );
 }
 
+const offered = (packument: Packument) => Object.keys(packument.versions).filter((v) => !packument.versions[v]?.yanked);
+
 /** Picks the newest version this project may install: channel-aware, pinned majors, and old enough. */
 export function pickLatest(
   packument: Packument,
@@ -138,8 +159,9 @@ export function pickLatest(
   options: { pinMajor: boolean; minAgeMinutes: number; now: Date; exempt?: (version: string) => boolean },
 ): { version: string | undefined; heldBackByAge: boolean; newest?: string } {
   const tags = packument["dist-tags"];
+  const versions = offered(packument);
   const channel = current ? prereleaseChannel(current) : undefined;
-  const newest = tags.latest || sortVersionsDesc(Object.keys(packument.versions))[0];
+  const newest = tags.latest || sortVersionsDesc(versions)[0];
   let target = channel ? newerOf(channelTarget(tags, channel), newest) : newest;
   if (
     target &&
@@ -148,7 +170,7 @@ export function pickLatest(
     semver.valid(current) &&
     semver.major(target) !== semver.major(current)
   ) {
-    target = latestInMajor(Object.keys(packument.versions), semver.major(current)) ?? current;
+    target = latestInMajor(versions, semver.major(current)) ?? current;
   }
   if (!target || options.minAgeMinutes <= 0 || !packument.time) return { version: target, heldBackByAge: false };
 
@@ -161,7 +183,7 @@ export function pickLatest(
   if (oldEnough(target)) return { version: target, heldBackByAge: false };
 
   const stableOnly = !semver.prerelease(target);
-  const fallback = sortVersionsDesc(Object.keys(packument.versions)).find(
+  const fallback = sortVersionsDesc(versions).find(
     (v) =>
       semver.lte(v, target) &&
       (!stableOnly || !semver.prerelease(v)) &&
@@ -232,7 +254,7 @@ export async function computeOutdated(
         const bump = bumpTo(latest);
         if (bump === "none" && !options.includeUpToDate) return undefined;
         const cutoff = now.getTime() - minAge * 60_000;
-        const installable = Object.keys(packument.versions).filter(
+        const installable = offered(packument).filter(
           (v) => isWaiting || exempt(v) || publishedBefore(packument, v, cutoff),
         );
         const wanted = semver.maxSatisfying(installable, candidate.range) ?? undefined;

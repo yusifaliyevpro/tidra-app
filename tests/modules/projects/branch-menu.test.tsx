@@ -42,10 +42,10 @@ async function setup(branches: () => string) {
   return { io, svc };
 }
 
-const wrap = (svc: Services) => (
+const wrap = (svc: Services, git = onDev) => (
   <QueryClientProvider client={svc.queryClient}>
     <ServicesProvider value={{ svc, processes: createProcessManager(svc) }}>
-      <BranchMenu projectId="p1" git={onDev} />
+      <BranchMenu projectId="p1" git={git} />
     </ServicesProvider>
   </QueryClientProvider>
 );
@@ -53,6 +53,17 @@ const wrap = (svc: Services) => (
 const switches = (io: MemoryIo) => io.runs.filter((run) => run.args[0] === "switch").map((run) => run.args.join(" "));
 
 describe("BranchMenu", () => {
+  it("keeps a long branch name inside its column, with the whole name in the tooltip", async () => {
+    const { svc } = await setup(() => "");
+    const branch = "claude/issue-46-20261124-1153-exempt-only-the-versions-an-entry-names";
+    render(wrap(svc, { ...onDev, branch }));
+    const trigger = screen.getByRole("button", { name: branch });
+    // jsdom has no layout: every box between the column and the text has to be allowed to shrink to it.
+    expect(trigger.className).toContain("max-w-full");
+    expect(trigger.parentElement?.className).toContain("max-w-full");
+    expect(trigger.title).toContain(branch);
+  });
+
   it("switches to the branch that is clicked", async () => {
     const { io, svc } = await setup(() => "dev\nfeature/a\n");
     render(wrap(svc));

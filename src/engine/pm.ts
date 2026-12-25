@@ -10,8 +10,16 @@ export function display(command: Command): string {
 }
 
 export function installCommand(pm: PackageManager): Command {
+  // Brings Cargo.lock in line with the manifests and leaves every other crate where it is.
+  if (pm.name === "cargo") return { program: "cargo", args: ["update", "--workspace"] };
   return { program: pm.name, args: ["install"] };
 }
+
+/** Pins one locked crate to an exact version, a newer or older one alike. */
+export const pinCrateCommand = (name: string, version: string, locked?: string): Command => ({
+  program: "cargo",
+  args: ["update", locked ? `${name}@${locked}` : name, "--precise", version],
+});
 
 export type AddField = "dependencies" | "devDependencies" | "optionalDependencies";
 
@@ -49,6 +57,7 @@ export function addCommand(
 }
 
 export function scriptCommand(pm: PackageManager, script: string): Command {
+  if (pm.name === "cargo") return { program: "cargo", args: script.split(" ") };
   return { program: pm.name, args: ["run", script] };
 }
 
@@ -96,8 +105,12 @@ export interface Check {
 
 const FALLBACK_SCRIPTS = ["typecheck", "type-check", "lint", "test"];
 
+const CARGO_CHECKS = ["check --workspace --all-targets", "test --workspace"];
+
 /** A `check` script wins (greenly-style projects); otherwise typecheck, lint and test scripts in that order. */
 export function detectChecks(pm: PackageManager, manifest: Manifest): Check[] {
+  if (pm.name === "cargo")
+    return CARGO_CHECKS.map((args) => ({ label: args.split(" ")[0] ?? args, command: scriptCommand(pm, args) }));
   const scripts = manifest.scripts ?? {};
   if (scripts.check) return [{ label: "check", command: scriptCommand(pm, "check") }];
   return FALLBACK_SCRIPTS.filter((name) => scripts[name] && !/no test specified/.test(scripts[name] ?? "")).map(

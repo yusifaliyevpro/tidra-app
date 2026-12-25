@@ -1,12 +1,13 @@
 import { ulid } from "ulid";
 import type { ProjectWithPath } from "@/core/store";
+import { forRustVersion } from "@/engine/crates";
 import { findProjects, findRepoRoot, repoLabel } from "@/engine/discover";
 import { createGit, githubSlug, normalizeRemote, type BranchInfo, type ForkInfo, type GitStatus } from "@/engine/git";
 import { createLimit } from "@/engine/limit";
 import { computeOutdated, DEFAULT_MAJOR_PINS, type OutdatedEntry } from "@/engine/outdated";
 import { basename, join, normalize, relative } from "@/engine/path";
 import { checksFromLines, detectChecks, display, type Command } from "@/engine/pm";
-import { loadWorkspace, type PackageManager, type Workspace } from "@/engine/workspace";
+import { directDependencies, loadWorkspace, type PackageManager, type Workspace } from "@/engine/workspace";
 import type { Services } from "./context";
 import { readSnapshot, readSnapshots, writeSnapshot } from "./snapshot";
 
@@ -42,17 +43,42 @@ export async function readReport(svc: Services, projectId: string) {
   return (await readSnapshot<ProjectReport>(svc, reportKey(projectId)))?.data;
 }
 
+const registryFor = (svc: Services, workspace: Workspace) =>
+  workspace.cargo ? forRustVersion(svc.crates, workspace.cargo.rustVersion) : svc.registry(workspace.npm);
+
 /** Projects under a folder, nested ones included, each tagged with its repo so the UI can group them. */
 export const scanForProjects = (svc: Services, folder: string) => findProjects(svc.io, folder);
+
+/** The name in the folder's manifest; its own name when that has none or can't be read (the report shows the error). */
+async function manifestName(svc: Services, path: string): Promise<string> {
+  const [npm, cargo] = await Promise.all(
+    ["package.json", "Cargo.toml"].map((file) => svc.io.readText(join(path, file))),
+  );
+  if (typeof npm === "string") {
+    try {
+      const parsed: unknown = JSON.parse(npm.replace(/^\uFEFF/, ""));
+      if (typeof parsed === "object" && parsed !== null && "name" in parsed && typeof parsed.name === "string")
+        return parsed.name;
+    } catch {
+      // Named after its folder.
+    }
+    return basename(path);
+  }
+  if (typeof cargo !== "string") throw new Error("No package.json or Cargo.toml in this folder.");
+  const workspace = await loadWorkspace(svc.io, path).catch(() => undefined);
+  return workspace?.importers[0]?.manifest.name ?? basename(path);
+}
 
 /**
  * Adds a folder. A synced project with the same remote and subfolder is reused so devices share one entry,
  * and adding a folder that is already a project on this device does not duplicate it.
  */
 export async function addProject(svc: Services, path: string): Promise<string> {
-  const manifest = await svc.io.readText(join(path, "package.json"));
-  if (manifest === null) throw new Error("No package.json in this folder.");
-  const [remoteUrl, repoRoot] = await Promise.all([createGit(svc.io, path).remoteUrl(), findRepoRoot(svc.io, path)]);
+  const [name, remoteUrl, repoRoot] = await Promise.all([
+    manifestName(svc, path),
+    createGit(svc.io, path).remoteUrl(),
+    findRepoRoot(svc.io, path),
+  ]);
   const remote = remoteUrl ? (normalizeRemote(remoteUrl) ?? null) : null;
   const inRepo = repoRoot ? relative(repoRoot, path) : ".";
   const subdir = inRepo === "." ? "" : inRepo;
@@ -64,15 +90,6 @@ export async function addProject(svc: Services, path: string): Promise<string> {
   if (existing) {
     await svc.store.setProjectPath(existing.id, path);
     return existing.id;
-  }
-  let name = basename(path);
-  try {
-    const parsed: unknown = JSON.parse(manifest.replace(/^\uFEFF/, ""));
-    if (typeof parsed === "object" && parsed !== null && "name" in parsed && typeof parsed.name === "string") {
-      name = parsed.name;
-    }
-  } catch {
-    // An unparsable manifest still gets a project entry named after its folder; the report shows the error.
   }
   const id = ulid().toLowerCase();
   await svc.store.addProject({ id, name, remote, subdir, path });
@@ -158,7 +175,7 @@ export async function buildReport(
       Date.parse(base.updatedAt) - Date.parse(previous.checkedAt) < REUSE_MS;
     const { entries, waiting, errors } = reuse
       ? { entries: previous.outdated, waiting: previous.waiting ?? [], errors: previous.registryErrors }
-      : await computeOutdated(workspace, svc.registry(workspace.npm), {
+      : await computeOutdated(workspace, registryFor(svc, workspace), {
           majorPins: project.majorPins ?? DEFAULT_MAJOR_PINS,
         });
     const [gitStatus, branches, fork] = await gitInfo;
@@ -176,16 +193,7 @@ export async function buildReport(
       git: gitStatus,
       branches,
       fork,
-      dependencies: workspace.importers.flatMap((importer) =>
-        (["dependencies", "devDependencies", "optionalDependencies"] as const).flatMap((field) =>
-          Object.entries(importer.manifest[field] ?? {}).map(([name, spec]) => ({
-            name,
-            spec,
-            importer: importer.path,
-            field,
-          })),
-        ),
-      ),
+      dependencies: directDependencies(workspace),
     };
   } catch (error) {
     const [gitStatus, branches, fork] = await gitInfo;

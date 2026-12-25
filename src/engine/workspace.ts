@@ -1,12 +1,13 @@
 import * as z from "@zod/mini";
 import { parse as parseYaml } from "yaml";
+import type { CargoInfo } from "./cargo";
 import { createHashCache, fingerprint, sha256 } from "./fingerprint";
 import type { Io } from "./io";
 import { EMPTY_LOCKFILE, LOCKFILE_PARSERS, type Lockfile } from "./lockfile";
 import { emptyConfig, parseNpmrc, type NpmConfig } from "./npmrc";
 import { dirname, join, normalize, relative } from "./path";
 
-export type PackageManagerName = "pnpm" | "npm" | "yarn" | "bun";
+export type PackageManagerName = "pnpm" | "npm" | "yarn" | "bun" | "cargo";
 
 export interface PackageManager {
   name: PackageManagerName;
@@ -81,13 +82,38 @@ export interface Workspace {
   fingerprint: string;
   /** SHA-256 of the lockfile alone; what security scans depend on. */
   lockfileHash: string;
+  /** Set for Rust projects: their dependencies live here instead of in the importers' manifests. */
+  cargo?: CargoInfo;
+}
+
+export interface DirectDependency {
+  name: string;
+  spec: string;
+  importer: string;
+  field: string;
+}
+
+/** Everything declared in the project's own manifests, peers aside. */
+export function directDependencies(workspace: Workspace): DirectDependency[] {
+  if (workspace.cargo)
+    return workspace.cargo.dependencies.map(({ name, req, importer, field }) => ({ name, spec: req, importer, field }));
+  return workspace.importers.flatMap((importer) =>
+    (["dependencies", "devDependencies", "optionalDependencies"] as const).flatMap((field) =>
+      Object.entries(importer.manifest[field] ?? {}).map(([name, spec]) => ({
+        name,
+        spec,
+        importer: importer.path,
+        field,
+      })),
+    ),
+  );
 }
 
 /** Parsing a big lockfile is the slowest part of loading; the same bytes never parse twice. */
 const parsedLockfiles = createHashCache<Lockfile>(48);
 
 /** It also blocks the UI thread, so it waits until someone reads it: an unchanged project reuses its last report. */
-function lazyLockfile(parse: () => Lockfile): Lockfile {
+export function lazyLockfile(parse: () => Lockfile): Lockfile {
   let parsed: Lockfile | undefined;
   const read = () => (parsed ??= parse());
   return {
@@ -163,7 +189,12 @@ function canMatchInside(globSegments: string[], dir: string[]): boolean {
 }
 
 /** Expands workspace globs, reading only folders a pattern can match, so ios/Pods or dist are never walked. */
-export async function expandWorkspaceGlobs(io: Io, root: string, globs: string[]): Promise<string[]> {
+export async function expandWorkspaceGlobs(
+  io: Io,
+  root: string,
+  globs: string[],
+  manifest = "package.json",
+): Promise<string[]> {
   const includeGlobs = globs.filter((g) => !g.startsWith("!"));
   const include = includeGlobs.map(globToRegExp);
   const segments = includeGlobs.map((g) => normalize(g).split("/"));
@@ -181,7 +212,7 @@ export async function expandWorkspaceGlobs(io: Io, root: string, globs: string[]
       dirs.map(async (entry) => {
         const child = rel === "." ? entry.name : `${rel}/${entry.name}`;
         const matches = include.some((r) => r.test(child)) && !exclude.some((r) => r.test(child));
-        if (matches && (await io.exists(join(root, child, "package.json")))) results.push(child);
+        if (matches && (await io.exists(join(root, child, manifest)))) results.push(child);
         if (segments.some((s) => canMatchInside(s, child.split("/")))) await walk(child, depth + 1);
       }),
     );
@@ -223,10 +254,20 @@ export async function loadNpmConfig(io: Io, root: string): Promise<NpmConfig> {
   return texts.reduce((config, text) => (text === null ? config : parseNpmrc(text, io.env, config)), emptyConfig());
 }
 
+/** A folder with both manifests is an npm project: native Node packages keep a Cargo.toml beside their package.json. */
+async function isCargoOnly(io: Io, root: string): Promise<boolean> {
+  const [npm, cargo] = await Promise.all(["package.json", "Cargo.toml"].map((file) => io.exists(join(root, file))));
+  return cargo === true && npm === false;
+}
+
 export async function loadWorkspace(io: Io, rootPath: string): Promise<Workspace> {
   const root = normalize(rootPath);
   const rootManifest = await readManifest(io, join(root, "package.json"));
-  if (!rootManifest) throw new Error(`No readable package.json in ${root}`);
+  if (!rootManifest) {
+    // Loaded on use: most projects never need the TOML parser.
+    if (await isCargoOnly(io, root)) return (await import("./cargo")).loadCargoWorkspace(io, root);
+    throw new Error(`No readable package.json or Cargo.toml in ${root}`);
+  }
   const yamlPath = join(root, "pnpm-workspace.yaml");
   const [pm, npm, yamlText] = await Promise.all([
     detectPackageManager(io, root, rootManifest.value),

@@ -1,5 +1,6 @@
 import * as z from "@zod/mini";
 import semver from "semver";
+import type { Ecosystem } from "./ecosystem";
 import type { LockedPackage } from "./lockfile";
 
 export const SEVERITIES = ["low", "moderate", "high", "critical"] as const;
@@ -27,6 +28,7 @@ export const OsvVulnSchema = z.compile(
           package: z.optional(z.looseObject({ name: z.string(), ecosystem: z.string() })),
           ranges: z.optional(z.array(z.looseObject({ type: z.string(), events: z.array(Event) }))),
           versions: z.optional(z.array(z.string())),
+          database_specific: z.optional(z.looseObject({ informational: z.optional(z.nullable(z.string())) })),
         }),
       ),
     ),
@@ -46,12 +48,19 @@ export const OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch";
 export const osvVulnUrl = (id: string) => `https://api.osv.dev/v1/vulns/${encodeURIComponent(id)}`;
 export const OSV_BATCH_LIMIT = 1000;
 
-export function batchQueries(packages: LockedPackage[]) {
-  return packages.map((p) => ({ package: { name: p.name, ecosystem: "npm" }, version: p.version }));
+const OSV_ECOSYSTEM: Record<Ecosystem, string> = { npm: "npm", crates: "crates.io" };
+
+export function batchQueries(packages: LockedPackage[], ecosystem: Ecosystem = "npm") {
+  return packages.map((p) => ({
+    package: { name: p.name, ecosystem: OSV_ECOSYSTEM[ecosystem] },
+    version: p.version,
+  }));
 }
 
 /** GitHub's severity label when present; otherwise the CVSS v3 base score bucket. */
 export function severityOf(vuln: OsvVuln): Severity {
+  // RustSec also lists unmaintained crates, which `cargo audit` only warns about.
+  if (vuln.affected?.some((a) => a.database_specific?.informational)) return "low";
   const label = vuln.database_specific?.severity?.toLowerCase();
   if (label === "medium") return "moderate";
   const known = SEVERITIES.find((s) => s === label);
@@ -135,6 +144,19 @@ export function toFinding(vuln: OsvVuln, pkg: LockedPackage, direct: boolean): F
       vuln.references?.find((r) => r.url.includes("github.com/advisories"))?.url ??
       `https://osv.dev/vulnerability/${vuln.id}`,
   };
+}
+
+/** Rust advisories come twice, from RustSec and from GitHub; GitHub's copy is the one with a severity. */
+export function dropRustsecCopies(findings: Finding[]): Finding[] {
+  const known = new Set(
+    findings
+      .filter((f) => f.id.startsWith("GHSA-"))
+      .flatMap((f) => [f.id, ...f.aliases].map((id) => `${id}:${f.name}@${f.version}`)),
+  );
+  return findings.filter(
+    (f) =>
+      !f.id.startsWith("RUSTSEC-") || ![f.id, ...f.aliases].some((id) => known.has(`${id}:${f.name}@${f.version}`)),
+  );
 }
 
 export interface CiThreshold {

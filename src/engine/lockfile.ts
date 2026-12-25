@@ -16,9 +16,10 @@ export interface Lockfile {
 
 export const EMPTY_LOCKFILE: Lockfile = { installed: () => undefined, packages: [] };
 
-type Rec = Record<string, unknown>;
-const isRec = (value: unknown): value is Rec => typeof value === "object" && value !== null && !Array.isArray(value);
-const rec = (value: unknown): Rec => (isRec(value) ? value : {});
+export type Rec = Record<string, unknown>;
+export const isRec = (value: unknown): value is Rec =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+export const rec = (value: unknown): Rec => (isRec(value) ? value : {});
 
 /** `name@1.2.3(peer@1)` → [name, 1.2.3]; scoped names keep their leading @. */
 function splitKey(key: string): [string, string] {

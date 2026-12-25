@@ -1,6 +1,7 @@
 import * as z from "@zod/mini";
 import semver from "semver";
 import {
+  crateTag,
   parseChangelogMarkdown,
   rawFileUrls,
   releasesBetween,
@@ -12,6 +13,9 @@ import {
   type Release,
   type RepoRef,
 } from "@/engine/changelog";
+import { crateRepository } from "@/engine/crates";
+import { parsePackageId, type Ecosystem } from "@/engine/ecosystem";
+import { githubSlug } from "@/engine/git";
 import { createLimit } from "@/engine/limit";
 import { emptyConfig } from "@/engine/npmrc";
 import { GitHubError, RELEASES_PER_PAGE } from "@/integrations/github";
@@ -23,6 +27,8 @@ interface ReleaseTarget {
   repo: string;
   packages: Map<string, string[]>;
   watched: boolean;
+  /** Watched for a crate, so its tags are read the way Rust repos write them. */
+  crates?: boolean;
 }
 
 export interface ChangelogResult {
@@ -45,6 +51,7 @@ const MAX_RELEASE_PAGES = 5;
 /** Repos publishing many canaries push stable releases off the first page, so read on until `from` is reached. */
 async function releasesCovering(
   svc: Services,
+  ecosystem: Ecosystem,
   repo: RepoRef,
   name: string,
   from: string | undefined,
@@ -52,10 +59,11 @@ async function releasesCovering(
 ): Promise<Release[]> {
   const all: Release[] = [];
   for (let page = 1; page <= MAX_RELEASE_PAGES; page++) {
-    const batch = await releasesOf(svc, repo.owner, repo.repo, page).catch((error: unknown) => {
+    const found = await releasesOf(svc, repo.owner, repo.repo, page).catch((error: unknown) => {
       if (page === 1) throw error;
       return [];
     });
+    const batch = ecosystem === "crates" ? found.map((r) => ({ ...r, tag: crateTag(r.tag) })) : found;
     all.push(...batch);
     if (batch.length < RELEASES_PER_PAGE) break;
     const oldest = from ?? to;
@@ -86,24 +94,41 @@ async function changelogFile(svc: Services, repo: RepoRef): Promise<string | und
   return hit.text || undefined;
 }
 
-/** Release notes between the installed version and `to`: GitHub releases first, CHANGELOG.md as the fallback. */
-export async function changelogFor(
-  svc: Services,
-  name: string,
-  from: string | undefined,
-  to: string,
-): Promise<ChangelogResult> {
-  // Packages on a private registry just have no notes here; the default config can't read them.
+/** Where a package's releases are; packages on a private registry just have no notes here. */
+async function repositoryOf(svc: Services, id: string, version?: string): Promise<RepoRef | undefined> {
+  const { ecosystem, name } = parsePackageId(id);
+  if (ecosystem === "crates") {
+    const link = await cached(svc, `crate-repository:${name}`, 24 * HOUR, async () => ({
+      url: await crateRepository(svc.io.fetch, name),
+    })).catch(() => undefined);
+    const slug = githubSlug(link?.url);
+    // Crates in a bigger repo often link to their own folder, where their changelog is.
+    return slug && { ...slug, directory: /\/tree\/[^/]+\/([^#?]+?)\/?$/.exec(link?.url ?? "")?.[1] };
+  }
   const packument = await svc
     .registry(emptyConfig())
     .full(name)
     .catch(() => null);
-  const repo = packument ? repoOf(packument, to) : undefined;
+  return packument ? repoOf(packument, version ?? packument["dist-tags"].latest) : undefined;
+}
+
+/**
+ * Release notes between the installed version and `to`: GitHub releases first, CHANGELOG.md as the fallback.
+ * `id` is a `packageId`, so a crate and an npm package of the same name don't mix.
+ */
+export async function changelogFor(
+  svc: Services,
+  id: string,
+  from: string | undefined,
+  to: string,
+): Promise<ChangelogResult> {
+  const { ecosystem, name } = parsePackageId(id);
+  const repo = await repositoryOf(svc, id, to);
   if (!repo) return { entries: [], source: "none", rateLimited: false };
 
   let rateLimited = false;
   try {
-    const entries = releasesBetween(await releasesCovering(svc, repo, name, from, to), name, from, to);
+    const entries = releasesBetween(await releasesCovering(svc, ecosystem, repo, name, from, to), name, from, to);
     if (entries.length > 0) return { repo, entries, source: "releases", rateLimited };
   } catch (error) {
     if (!(error instanceof GitHubError)) throw error;
@@ -116,7 +141,7 @@ export async function changelogFor(
 
 export interface TimelineItem {
   repo: string;
-  /** npm package name when the repo was reached through a dependency. */
+  /** Package name when the repo was reached through a dependency. */
   packageName?: string;
   tag: string;
   title: string;
@@ -142,8 +167,8 @@ export async function setPackageWatched(svc: Services, name: string, watched: bo
 }
 
 /**
- * Recent releases of what you watch: whole repos, and npm packages (their repo's releases for that package only).
- * `usage` says which projects use each package, for the "Used by" line.
+ * Recent releases of what you watch: whole repos, and packages (their repo's releases for that package only).
+ * `usage` says which projects use each package, by `packageId`, for the "Used by" line.
  */
 export async function buildTimeline(
   svc: Services,
@@ -159,19 +184,20 @@ export async function buildTimeline(
       watched: true,
     });
 
-  const registry = svc.registry(emptyConfig());
-  const repos = await Promise.all(
-    packages.map(async (name) => {
-      const full = await registry.full(name).catch(() => null);
-      return full ? repoOf(full, full["dist-tags"].latest) : undefined;
-    }),
-  );
-  packages.forEach((name, i) => {
+  const repos = await Promise.all(packages.map((id) => repositoryOf(svc, id)));
+  packages.forEach((id, i) => {
     const repo = repos[i];
     if (!repo) return;
     const key = `${repo.owner}/${repo.repo}`.toLowerCase();
-    const target = targets.get(key) ?? { owner: repo.owner, repo: repo.repo, packages: new Map(), watched: false };
-    target.packages.set(name, usage.get(name) ?? []);
+    const target: ReleaseTarget = targets.get(key) ?? {
+      owner: repo.owner,
+      repo: repo.repo,
+      packages: new Map(),
+      watched: false,
+    };
+    const { ecosystem, name } = parsePackageId(id);
+    if (ecosystem === "crates") target.crates = true;
+    target.packages.set(name, usage.get(id) ?? []);
     targets.set(key, target);
   });
 
@@ -188,9 +214,11 @@ export async function buildTimeline(
       for (const release of releases) {
         if (release.draft || release.prerelease || !release.publishedAt || Date.parse(release.publishedAt) < cutoff)
           continue;
-        const attribution = attribute(release.tag, target);
+        const tag = target.crates ? crateTag(release.tag) : release.tag;
+        const attribution = attribute(tag, target);
         if (!attribution) continue;
-        const version = semver.coerce(release.tag)?.version;
+        // From the version on: a crate called `sha2` isn't at version 2.
+        const version = semver.coerce(tag.slice(tag.lastIndexOf("@") + 1))?.version;
         items.push({
           repo: `${target.owner}/${target.repo}`,
           packageName: attribution.packageName,
