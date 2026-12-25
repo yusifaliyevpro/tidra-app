@@ -74,7 +74,7 @@ export function Popover({
 
   return (
     <>
-      <span ref={anchor} className="inline-flex min-w-0">
+      <span ref={anchor} className="inline-flex max-w-full min-w-0">
         {renderTrigger({ open, toggle })}
       </span>
       {position

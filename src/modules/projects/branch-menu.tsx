@@ -23,7 +23,7 @@ export function BranchMenu({ projectId, git }: { projectId: string; git: GitStat
         <button
           type="button"
           aria-expanded={open}
-          title="Switch branch"
+          title={git.branch ? `Switch branch (${git.branch})` : "Switch branch"}
           onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
