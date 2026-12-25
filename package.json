@@ -25,15 +25,15 @@
     "release": "node scripts/release.ts"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "4.0.127",
-    "@ai-sdk/openai-compatible": "3.0.111",
+    "@ai-sdk/anthropic": "4.0.128",
+    "@ai-sdk/openai-compatible": "3.0.112",
     "@fontsource-variable/geist": "5.3.1",
     "@fontsource-variable/geist-mono": "5.3.1",
     "@libsql/client": "0.18.0",
     "@sqlite.org/sqlite-wasm": "3.55.0-build1",
     "@supabase/supabase-js": "2.121.0",
     "@tanstack/react-query": "5.108.9",
-    "@tanstack/react-router": "1.172.0",
+    "@tanstack/react-router": "1.172.1",
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-autostart": "2.7.0",
     "@tauri-apps/plugin-dialog": "2.9.0",
@@ -43,7 +43,7 @@
     "@tauri-apps/plugin-process": "2.4.0",
     "@tauri-apps/plugin-updater": "2.14.1",
     "@zod/mini": "4.6.7",
-    "ai": "7.1.18",
+    "ai": "7.1.20",
     "cmdk": "1.1.1",
     "cn": "0.5.2",
     "dompurify": "3.5.2",
@@ -61,7 +61,7 @@
   "devDependencies": {
     "@rolldown/plugin-babel": "0.3.2",
     "@tailwindcss/vite": "4.3.5",
-    "@tanstack/router-plugin": "1.170.2",
+    "@tanstack/router-plugin": "1.170.3",
     "@tauri-apps/cli": "2.13.1",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
@@ -82,7 +82,7 @@
     "react-doctor": "0.9.23",
     "tailwindcss": "4.3.5",
     "typescript": "7.1.2",
-    "vite": "8.4.5",
+    "vite": "8.4.6",
     "vitest": "5.1.2"
   },
   "devEngines": {
